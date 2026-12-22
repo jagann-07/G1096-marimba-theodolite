@@ -95,6 +95,17 @@ const theodoliteSystem = {
   ],
 };
 
+const laserViaduct = {
+  bridgeActive: false,
+  obstacleBlocked: false,
+  obstacle: {
+    x: 640,
+    y: 382,
+    radius: 16,
+    active: true,
+  },
+};
+
 const ambientParticles = Array.from({ length: 45 }, (_, i) => ({
   x: (i * 97) % GAME_CONFIG.width,
   y: (i * 53) % GAME_CONFIG.height,
@@ -161,6 +172,14 @@ function triggerMalletSwing() {
       clampNodeAngle(node);
     }
   });
+
+  // Clear chasm obstacle when struck with mallet
+  if (laserViaduct.obstacle.active) {
+    const obsDist = Math.hypot(strikeX - laserViaduct.obstacle.x, strikeY - laserViaduct.obstacle.y);
+    if (obsDist <= 75) {
+      laserViaduct.obstacle.active = false;
+    }
+  }
 }
 
 function updatePlayer(dt) {
@@ -183,12 +202,16 @@ function updatePlayer(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  // Keep player on the walkable central walkway & dais
+  // Keep player on walkable central walkway, or across active viaduct bridges & side platforms
   player.y = Math.max(390, Math.min(675, player.y));
-  const t = (player.y - 390) / (720 - 390);
-  const minX = 540 - t * 90 + 20;
-  const maxX = 740 + t * 90 - 20;
-  player.x = Math.max(minX, Math.min(maxX, player.x));
+  if (laserViaduct.bridgeActive && player.y >= 425 && player.y <= 490) {
+    player.x = Math.max(90, Math.min(1190, player.x));
+  } else {
+    const t = (player.y - 390) / (720 - 390);
+    const minX = 540 - t * 90 + 20;
+    const maxX = 740 + t * 90 - 20;
+    player.x = Math.max(minX, Math.min(maxX, player.x));
+  }
 
   player.isMoving = moveX !== 0 || moveY !== 0;
   if (player.isMoving) {
@@ -255,6 +278,8 @@ function updateTheodolites(dt) {
   }
 
   theodoliteSystem.isConnected = theodoliteSystem.nodes.every((n) => n.aligned);
+  laserViaduct.obstacleBlocked = theodoliteSystem.isConnected && laserViaduct.obstacle.active;
+  laserViaduct.bridgeActive = theodoliteSystem.isConnected && !laserViaduct.obstacle.active;
 }
 
 function update(dt) {
@@ -523,21 +548,91 @@ function drawTheodoliteNode(node, isSelected) {
   ctx.restore();
 }
 
+function drawLaserBeam(x1, y1, x2, y2, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 6;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawViaductBridge(x1, x2, y) {
+  const pulse = 0.25 + 0.1 * Math.sin(gameState.elapsedTime * 4);
+  ctx.save();
+  ctx.fillStyle = `rgba(16, 185, 129, ${pulse.toFixed(2)})`;
+  ctx.fillRect(x1, y, x2 - x1, 34);
+
+  ctx.strokeStyle = "#10b981";
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = "#10b981";
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.moveTo(x1, y + 34);
+  ctx.lineTo(x2, y + 34);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawTheodoliteSystem() {
   const [nodeA, nodeB] = theodoliteSystem.nodes;
+  const obs = laserViaduct.obstacle;
 
-  // Draw harmonic connection beam when both nodes are aligned
+  // Draw active hard-light chasm bridges first (underneath player & nodes)
+  if (laserViaduct.bridgeActive) {
+    drawViaductBridge(380, 520, 455);
+    drawViaductBridge(760, 900, 455);
+  }
+
+  // Draw laser beams when nodes are aligned
   if (theodoliteSystem.isConnected) {
-    const pulse = 0.6 + 0.4 * Math.sin(gameState.elapsedTime * 6);
+    const beamY = nodeA.y - 38;
+    if (laserViaduct.obstacleBlocked) {
+      drawLaserBeam(nodeA.x, beamY, obs.x - obs.radius, beamY, "#f59e0b");
+      drawLaserBeam(nodeB.x, beamY, obs.x + obs.radius, beamY, "#f59e0b");
+    } else {
+      drawLaserBeam(nodeA.x, beamY, nodeB.x, beamY, "#10b981");
+      drawLaserBeam(nodeA.x, beamY, 380, 455, "#38bdf8");
+      drawLaserBeam(nodeB.x, beamY, 900, 455, "#38bdf8");
+    }
+  }
+
+  // Draw obstacle crystal if active
+  if (obs.active) {
     ctx.save();
-    ctx.strokeStyle = `rgba(16, 185, 129, ${pulse.toFixed(2)})`;
-    ctx.lineWidth = 4;
-    ctx.shadowColor = "#10b981";
-    ctx.shadowBlur = 14;
+    ctx.translate(obs.x, obs.y);
+    ctx.fillStyle = laserViaduct.obstacleBlocked ? "#f59e0b" : "#64748b";
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(nodeA.x, nodeA.y - 38);
-    ctx.lineTo(nodeB.x, nodeB.y - 38);
+    ctx.moveTo(0, -obs.radius);
+    ctx.lineTo(obs.radius, 0);
+    ctx.lineTo(0, obs.radius);
+    ctx.lineTo(-obs.radius, 0);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
+
+    if (laserViaduct.obstacleBlocked) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("STRIKE TO CLEAR", 0, -obs.radius - 8);
+    }
     ctx.restore();
   }
 
@@ -705,9 +800,17 @@ function drawAlignmentHUD() {
 
   ctx.textAlign = "left";
   ctx.font = "bold 13px system-ui, sans-serif";
-  ctx.fillStyle = theodoliteSystem.isConnected ? "#10b981" : "#fbbf24";
-  const linkText = theodoliteSystem.isConnected ? "LINK: LOCKED" : "LINK: UNALIGNED";
-  ctx.fillText(`Theodolite System  |  ${linkText}`, panelX + 12, panelY + 22);
+  ctx.fillStyle = laserViaduct.bridgeActive
+    ? "#10b981"
+    : laserViaduct.obstacleBlocked
+      ? "#f59e0b"
+      : "#94a3b8";
+  const bridgeText = laserViaduct.bridgeActive
+    ? "BRIDGE: ACTIVE"
+    : laserViaduct.obstacleBlocked
+      ? "BRIDGE: BLOCKED"
+      : "BRIDGE: INACTIVE";
+  ctx.fillText(`Theodolite  |  ${bridgeText}`, panelX + 12, panelY + 22);
 
   ctx.font = "12px system-ui, sans-serif";
   theodoliteSystem.nodes.forEach((n, idx) => {
