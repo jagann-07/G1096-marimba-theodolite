@@ -41,6 +41,7 @@ const player = {
   y: 415,
   vx: 0,
   vy: 0,
+  radius: 14,
   speed: 260,
   facing: 1,
   walkCycle: 0,
@@ -182,6 +183,78 @@ function triggerMalletSwing() {
   }
 }
 
+function resolveCircleCircle(entity, cx, cy, cr) {
+  const dx = entity.x - cx;
+  const dy = entity.y - cy;
+  const dist = Math.hypot(dx, dy);
+  const minDist = entity.radius + cr;
+
+  if (dist < minDist && dist > 0.0001) {
+    const overlap = minDist - dist;
+    entity.x += (dx / dist) * overlap;
+    entity.y += (dy / dist) * overlap;
+  } else if (dist <= 0.0001) {
+    entity.y += minDist;
+  }
+}
+
+function resolveCircleRect(entity, rx, ry, rw, rh) {
+  const closestX = Math.max(rx, Math.min(entity.x, rx + rw));
+  const closestY = Math.max(ry, Math.min(entity.y, ry + rh));
+  const dx = entity.x - closestX;
+  const dy = entity.y - closestY;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq < entity.radius * entity.radius) {
+    const dist = Math.sqrt(distSq);
+    if (dist > 0.0001) {
+      const overlap = entity.radius - dist;
+      entity.x += (dx / dist) * overlap;
+      entity.y += (dy / dist) * overlap;
+    } else {
+      entity.y = ry - entity.radius;
+    }
+  }
+}
+
+function resolveCollisions() {
+  // 1. Keep player on walkable stone platforms, active viaducts, or central walkway
+  player.y = Math.max(390, Math.min(675, player.y));
+
+  if (laserViaduct.bridgeActive && player.y >= 445 && player.y <= 495) {
+    // Full span across left platform, viaduct bridges, central dais, and right platform
+    player.x = Math.max(70 + player.radius, Math.min(1210 - player.radius, player.x));
+    // Clamp y to bridge deck if over the chasms
+    if (player.x < 500 || player.x > 780) {
+      player.y = Math.max(455 + player.radius * 0.5, Math.min(490, player.y));
+    }
+  } else {
+    const t = (player.y - 390) / (720 - 390);
+    const minX = 540 - t * 90 + player.radius;
+    const maxX = 740 + t * 90 - player.radius;
+    player.x = Math.max(minX, Math.min(maxX, player.x));
+  }
+
+  // 2. Solid Theodolite Tripod Colliders
+  for (const node of theodoliteSystem.nodes) {
+    resolveCircleCircle(player, node.x, node.y, 18);
+  }
+
+  // 3. Solid Crystal Obstacle Collider
+  if (laserViaduct.obstacle.active) {
+    resolveCircleCircle(
+      player,
+      laserViaduct.obstacle.x,
+      laserViaduct.obstacle.y,
+      laserViaduct.obstacle.radius
+    );
+  }
+
+  // 4. Solid Marimba Instrument AABB Colliders on left & right platforms
+  resolveCircleRect(player, 145, 395, 160, 48);
+  resolveCircleRect(player, 975, 395, 160, 48);
+}
+
 function updatePlayer(dt) {
   let moveX = 0;
   let moveY = 0;
@@ -202,16 +275,7 @@ function updatePlayer(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  // Keep player on walkable central walkway, or across active viaduct bridges & side platforms
-  player.y = Math.max(390, Math.min(675, player.y));
-  if (laserViaduct.bridgeActive && player.y >= 425 && player.y <= 490) {
-    player.x = Math.max(90, Math.min(1190, player.x));
-  } else {
-    const t = (player.y - 390) / (720 - 390);
-    const minX = 540 - t * 90 + 20;
-    const maxX = 740 + t * 90 - 20;
-    player.x = Math.max(minX, Math.min(maxX, player.x));
-  }
+  resolveCollisions();
 
   player.isMoving = moveX !== 0 || moveY !== 0;
   if (player.isMoving) {
