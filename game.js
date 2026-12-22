@@ -22,6 +22,7 @@ const GAME_CONFIG = {
 const gameState = {
   running: false,
   paused: false,
+  gameOver: false,
   score: 0,
   elapsedTime: 0,
   fps: 0,
@@ -143,6 +144,41 @@ const dampeners = [
   },
 ];
 
+const sentries = [
+  {
+    x: 640,
+    y: 560,
+    patrolPoints: [
+      { x: 560, y: 560 },
+      { x: 720, y: 560 },
+    ],
+    targetIdx: 1,
+    speed: 75,
+    chaseSpeed: 145,
+    walkCycle: 0,
+    facing: 1,
+    hearingRadius: 175,
+    alertLevel: 0,
+    state: "PATROL",
+  },
+  {
+    x: 520,
+    y: 460,
+    patrolPoints: [
+      { x: 500, y: 460 },
+      { x: 780, y: 460 },
+    ],
+    targetIdx: 1,
+    speed: 85,
+    chaseSpeed: 150,
+    walkCycle: 0,
+    facing: 1,
+    hearingRadius: 165,
+    alertLevel: 0,
+    state: "PATROL",
+  },
+];
+
 const ambientParticles = Array.from({ length: 45 }, (_, i) => ({
   x: (i * 97) % GAME_CONFIG.width,
   y: (i * 53) % GAME_CONFIG.height,
@@ -218,6 +254,9 @@ function triggerMalletSwing() {
       laserViaduct.obstacle.active = false;
     }
   }
+
+  // Emit sound wave that sentries can detect (louder if interfered)
+  emitSoundWave(strikeX, strikeY, player.isInterfered ? 55 : 28);
 }
 
 function resolveCircleCircle(entity, cx, cy, cr) {
@@ -360,6 +399,73 @@ function normalizeAngle(angle) {
   return a;
 }
 
+function emitSoundWave(x, y, loudness) {
+  for (const s of sentries) {
+    const dist = Math.hypot(s.x - x, s.y - y);
+    if (dist <= s.hearingRadius) {
+      const falloff = 1 - dist / s.hearingRadius;
+      s.alertLevel = Math.min(100, s.alertLevel + loudness * (0.5 + 0.5 * falloff));
+    }
+  }
+}
+
+function updateSentries(dt) {
+  for (const s of sentries) {
+    // Acoustic disturbance from active dampeners nearby
+    for (const d of dampeners) {
+      if (d.isActive && Math.hypot(s.x - d.x, s.y - d.y) <= s.hearingRadius * 0.75) {
+        s.alertLevel = Math.min(100, s.alertLevel + 18 * dt);
+      }
+    }
+
+    // Decay alert level slowly when quiet
+    s.alertLevel = Math.max(0, s.alertLevel - 10 * dt);
+
+    if (s.alertLevel >= 85) {
+      s.state = "ALERT";
+    } else if (s.alertLevel >= 40) {
+      s.state = "SUSPICIOUS";
+    } else {
+      s.state = "PATROL";
+    }
+
+    // Movement: chase player if ALERT, otherwise patrol waypoints
+    let targetX;
+    let targetY;
+    let moveSpeed;
+
+    if (s.state === "ALERT") {
+      targetX = player.x;
+      targetY = player.y;
+      moveSpeed = s.chaseSpeed;
+    } else {
+      const wp = s.patrolPoints[s.targetIdx];
+      targetX = wp.x;
+      targetY = wp.y;
+      moveSpeed = s.speed;
+      if (Math.hypot(targetX - s.x, targetY - s.y) < 8) {
+        s.targetIdx = (s.targetIdx + 1) % s.patrolPoints.length;
+      }
+    }
+
+    const dx = targetX - s.x;
+    const dy = targetY - s.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 1) {
+      s.x += (dx / dist) * moveSpeed * dt;
+      s.y += (dy / dist) * moveSpeed * dt;
+      s.facing = dx >= 0 ? 1 : -1;
+      s.walkCycle += dt * (s.state === "ALERT" ? 14 : 8);
+    }
+
+    // Game over if alerted sentry catches player
+    if (s.state === "ALERT" && Math.hypot(player.x - s.x, player.y - s.y) < player.radius + 16) {
+      gameState.gameOver = true;
+      gameState.running = false;
+    }
+  }
+}
+
 function updateDampeners() {
   let playerHit = false;
   let laserHit = false;
@@ -422,6 +528,7 @@ function update(dt) {
   }
 
   updateDampeners();
+  updateSentries(dt);
   updatePlayer(dt);
   updateTheodolites(dt);
 
@@ -1014,6 +1121,91 @@ function drawDampeners() {
   }
 }
 
+function drawSentries() {
+  for (const s of sentries) {
+    const bob = Math.abs(Math.sin(s.walkCycle)) * 3;
+    const stride = Math.sin(s.walkCycle) * 6;
+
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    // Hearing radius ring
+    ctx.strokeStyle =
+      s.state === "ALERT"
+        ? "rgba(244, 63, 94, 0.35)"
+        : s.state === "SUSPICIOUS"
+          ? "rgba(245, 158, 11, 0.25)"
+          : "rgba(148, 163, 184, 0.12)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, s.hearingRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 15, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Walking legs
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-5, -10 - bob * 0.3);
+    ctx.lineTo(-5 + stride, 2);
+    ctx.moveTo(5, -10 - bob * 0.3);
+    ctx.lineTo(5 - stride, 2);
+    ctx.stroke();
+
+    // Sentry armor body
+    ctx.fillStyle = s.state === "ALERT" ? "#9f1239" : s.state === "SUSPICIOUS" ? "#92400e" : "#334155";
+    ctx.beginPath();
+    ctx.roundRect(-11, -32 - bob, 22, 22, 5);
+    ctx.fill();
+    ctx.strokeStyle = s.state === "ALERT" ? "#f43f5e" : "#94a3b8";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Head & acoustic sensor visor
+    ctx.fillStyle = "#cbd5e1";
+    ctx.beginPath();
+    ctx.arc(0, -40 - bob, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = s.state === "ALERT" ? "#f43f5e" : s.state === "SUSPICIOUS" ? "#fbbf24" : "#38bdf8";
+    ctx.fillRect(s.facing === 1 ? 1 : -8, -43 - bob, 7, 4);
+
+    // Alert / Warning indicator above head
+    if (s.state !== "PATROL") {
+      ctx.fillStyle = s.state === "ALERT" ? "#f43f5e" : "#fbbf24";
+      ctx.font = "bold 16px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(s.state === "ALERT" ? "!" : "?", 0, -56 - bob);
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawGameOver() {
+  if (!gameState.gameOver) return;
+
+  ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f43f5e";
+  ctx.font = "bold 44px system-ui, sans-serif";
+  ctx.fillText("DETECTED BY ACOUSTIC SENTRY", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 20);
+
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "18px system-ui, sans-serif";
+  ctx.fillText("Press R to Restart", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 24);
+}
+
 function render() {
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
@@ -1026,10 +1218,12 @@ function render() {
   drawTheodoliteSystem();
 
   drawDampeners();
+  drawSentries();
   drawPlayer();
   drawParticles();
   drawPlayerStatus();
   drawAlignmentHUD();
+  drawGameOver();
 
   // Header overlay
   ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
@@ -1066,6 +1260,8 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 0;
     } else if (e.code === "Digit2") {
       theodoliteSystem.selectedIndex = 1;
+    } else if (e.code === "KeyR" && gameState.gameOver) {
+      resetGame();
     }
   });
 
@@ -1101,6 +1297,22 @@ function setupInput() {
     },
     { passive: false }
   );
+}
+
+function resetGame() {
+  gameState.gameOver = false;
+  gameState.running = true;
+  player.x = 640;
+  player.y = 415;
+  player.energy = player.maxEnergy;
+  sentries[0].x = 640;
+  sentries[0].y = 560;
+  sentries[0].alertLevel = 0;
+  sentries[0].state = "PATROL";
+  sentries[1].x = 520;
+  sentries[1].y = 460;
+  sentries[1].alertLevel = 0;
+  sentries[1].state = "PATROL";
 }
 
 function init() {
