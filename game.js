@@ -144,6 +144,85 @@ const dampeners = [
   },
 ];
 
+const audioSystem = {
+  ctx: null,
+  masterGain: null,
+  muted: false,
+  volume: 0.6,
+  musicTimer: 0,
+  musicStep: 0,
+  wasBridgeActive: false,
+};
+
+function ensureAudioContext() {
+  if (!audioSystem.ctx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioSystem.ctx = new AudioCtx();
+    audioSystem.masterGain = audioSystem.ctx.createGain();
+    audioSystem.masterGain.gain.value = audioSystem.muted ? 0 : audioSystem.volume;
+    audioSystem.masterGain.connect(audioSystem.ctx.destination);
+  }
+  if (audioSystem.ctx.state === "suspended") {
+    audioSystem.ctx.resume();
+  }
+}
+
+function playTone(freq, duration, type = "sine", gainVal = 0.2, slideTo = null) {
+  if (!audioSystem.ctx || !audioSystem.masterGain || audioSystem.muted) return;
+  const now = audioSystem.ctx.currentTime;
+  const osc = audioSystem.ctx.createOscillator();
+  const gain = audioSystem.ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  if (slideTo) {
+    osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+  }
+  gain.gain.setValueAtTime(gainVal, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioSystem.masterGain);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+function playMalletSound(pitchHz, interfered) {
+  playTone(pitchHz, 0.28, interfered ? "sawtooth" : "triangle", interfered ? 0.14 : 0.22, pitchHz * 0.98);
+}
+
+function playLaserActivateSound() {
+  playTone(440, 0.45, "sine", 0.18, 880);
+  playTone(660, 0.45, "triangle", 0.12, 1320);
+}
+
+function playDampenerWarningSound() {
+  playTone(150, 0.18, "sawtooth", 0.08, 110);
+}
+
+function playSentryAlertSound() {
+  playTone(580, 0.14, "square", 0.12, 860);
+}
+
+function updateAudio(dt) {
+  if (!audioSystem.ctx || audioSystem.muted) return;
+
+  // Ambient percussion amphitheater marimba ostinato
+  audioSystem.musicTimer += dt;
+  if (audioSystem.musicTimer >= 0.45) {
+    audioSystem.musicTimer = 0;
+    const scale = [220, 261.63, 293.66, 329.63, 392.0, 440, 392.0, 329.63];
+    const note = scale[audioSystem.musicStep % scale.length];
+    playTone(note, 0.35, "sine", 0.045);
+    audioSystem.musicStep += 1;
+  }
+
+  // Trigger laser activation sound on state transition
+  if (laserViaduct.bridgeActive && !audioSystem.wasBridgeActive) {
+    playLaserActivateSound();
+  }
+  audioSystem.wasBridgeActive = laserViaduct.bridgeActive;
+}
+
 const sentries = [
   {
     x: 640,
@@ -257,6 +336,8 @@ function triggerMalletSwing() {
 
   // Emit sound wave that sentries can detect (louder if interfered)
   emitSoundWave(strikeX, strikeY, player.isInterfered ? 55 : 28);
+  const selectedNode = theodoliteSystem.nodes[theodoliteSystem.selectedIndex];
+  playMalletSound(selectedNode.pitchHz, player.isInterfered);
 }
 
 function resolveCircleCircle(entity, cx, cy, cr) {
@@ -421,12 +502,16 @@ function updateSentries(dt) {
     // Decay alert level slowly when quiet
     s.alertLevel = Math.max(0, s.alertLevel - 10 * dt);
 
+    const prevState = s.state;
     if (s.alertLevel >= 85) {
       s.state = "ALERT";
     } else if (s.alertLevel >= 40) {
       s.state = "SUSPICIOUS";
     } else {
       s.state = "PATROL";
+    }
+    if (s.state === "ALERT" && prevState !== "ALERT") {
+      playSentryAlertSound();
     }
 
     // Movement: chase player if ALERT, otherwise patrol waypoints
@@ -476,8 +561,12 @@ function updateDampeners() {
     d.y = d.baseY + Math.cos(t * d.speed * 1.2 + d.phaseOffset) * d.rangeY;
 
     const cyclePos = (t + d.phaseOffset) % d.cyclePeriod;
+    const prevWarning = d.isWarning;
     d.isActive = cyclePos >= d.activeStart;
     d.isWarning = !d.isActive && cyclePos >= d.activeStart - d.warningLead;
+    if (d.isWarning && !prevWarning) {
+      playDampenerWarningSound();
+    }
 
     if (d.isActive) {
       if (Math.hypot(player.x - d.x, player.y - d.y) <= d.fieldRadius + player.radius) {
@@ -531,6 +620,7 @@ function update(dt) {
   updateSentries(dt);
   updatePlayer(dt);
   updateTheodolites(dt);
+  updateAudio(dt);
 
   for (const p of ambientParticles) {
     p.y -= p.speedY * dt;
@@ -1236,7 +1326,12 @@ function render() {
   ctx.fillStyle = "#38bdf8";
   ctx.font = "14px system-ui, sans-serif";
   ctx.textAlign = "right";
-  ctx.fillText(`Percussion Amphitheater  |  ${gameState.fps} FPS`, GAME_CONFIG.width - 24, 33);
+  const audioLabel = audioSystem.muted ? "MUTED" : `${Math.round(audioSystem.volume * 100)}%`;
+  ctx.fillText(
+    `Audio: ${audioLabel} [M/-/+]  |  ${gameState.fps} FPS`,
+    GAME_CONFIG.width - 24,
+    33
+  );
 }
 
 function gameLoop(timestamp) {
@@ -1251,6 +1346,7 @@ function gameLoop(timestamp) {
 
 function setupInput() {
   window.addEventListener("keydown", (e) => {
+    ensureAudioContext();
     input.keys[e.code] = true;
 
     if (e.code === "Tab") {
@@ -1262,6 +1358,21 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 1;
     } else if (e.code === "KeyR" && gameState.gameOver) {
       resetGame();
+    } else if (e.code === "KeyM") {
+      audioSystem.muted = !audioSystem.muted;
+      if (audioSystem.masterGain) {
+        audioSystem.masterGain.gain.value = audioSystem.muted ? 0 : audioSystem.volume;
+      }
+    } else if (e.code === "Minus") {
+      audioSystem.volume = Math.max(0, +(audioSystem.volume - 0.1).toFixed(2));
+      if (audioSystem.masterGain && !audioSystem.muted) {
+        audioSystem.masterGain.gain.value = audioSystem.volume;
+      }
+    } else if (e.code === "Equal") {
+      audioSystem.volume = Math.min(1, +(audioSystem.volume + 0.1).toFixed(2));
+      if (audioSystem.masterGain && !audioSystem.muted) {
+        audioSystem.masterGain.gain.value = audioSystem.volume;
+      }
     }
   });
 
@@ -1278,6 +1389,7 @@ function setupInput() {
   });
 
   canvas.addEventListener("mousedown", () => {
+    ensureAudioContext();
     input.mouse.isDown = true;
   });
 
