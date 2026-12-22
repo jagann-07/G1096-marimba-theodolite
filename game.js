@@ -34,6 +34,46 @@ const levelState = {
   levelComplete: false,
 };
 
+const STORAGE_KEY = "g1096_marimba_theodolite_progress";
+
+const progressSystem = {
+  unlockedLevel: 1,
+  completedLevels: [],
+};
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (typeof data.unlockedLevel === "number") {
+        progressSystem.unlockedLevel = Math.max(1, Math.min(4, data.unlockedLevel));
+      }
+      if (Array.isArray(data.completedLevels)) {
+        progressSystem.completedLevels = data.completedLevels;
+      }
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function saveProgress() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progressSystem));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function markLevelCompleted(levelNum) {
+  if (!progressSystem.completedLevels.includes(levelNum)) {
+    progressSystem.completedLevels.push(levelNum);
+  }
+  progressSystem.unlockedLevel = Math.max(progressSystem.unlockedLevel, Math.min(4, levelNum + 1));
+  saveProgress();
+}
+
 const input = {
   keys: Object.create(null),
   mouse: {
@@ -460,6 +500,7 @@ function updatePlayer(dt) {
       } else if (levelState.stage === 3 && Math.hypot(player.x - 640, player.y - 415) <= 45) {
         levelState.levelComplete = true;
         gameState.score += 2500;
+        markLevelCompleted(4);
         playLaserActivateSound();
       }
     } else if (levelState.currentLevel === 3) {
@@ -473,11 +514,13 @@ function updatePlayer(dt) {
       } else if (levelState.stage === 2 && player.x >= 920) {
         levelState.levelComplete = true;
         gameState.score += 1500;
+        markLevelCompleted(3);
         playLaserActivateSound();
       }
     } else if (player.x <= 360 || player.x >= 920) {
       levelState.levelComplete = true;
       gameState.score += levelState.currentLevel === 1 ? 500 : 1000;
+      markLevelCompleted(levelState.currentLevel);
       playLaserActivateSound();
     }
   }
@@ -1407,6 +1450,46 @@ function drawGameOver() {
   ctx.fillText("Press R to Restart", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 24);
 }
 
+function drawLevelProgressionBar() {
+  const startX = 460;
+  const y = 12;
+  const pillW = 76;
+  const pillH = 28;
+  const gap = 10;
+
+  for (let lvl = 1; lvl <= 4; lvl++) {
+    const x = startX + (lvl - 1) * (pillW + gap);
+    const isUnlocked = lvl <= progressSystem.unlockedLevel;
+    const isCompleted = progressSystem.completedLevels.includes(lvl);
+    const isCurrent = lvl === levelState.currentLevel;
+
+    ctx.fillStyle = isCurrent
+      ? "rgba(56, 189, 248, 0.25)"
+      : isUnlocked
+        ? "rgba(30, 41, 59, 0.85)"
+        : "rgba(15, 23, 42, 0.65)";
+    ctx.beginPath();
+    ctx.roundRect(x, y, pillW, pillH, 6);
+    ctx.fill();
+
+    ctx.strokeStyle = isCurrent
+      ? "#38bdf8"
+      : isCompleted
+        ? "#10b981"
+        : isUnlocked
+          ? "#64748b"
+          : "#334155";
+    ctx.lineWidth = isCurrent ? 2 : 1;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.fillStyle = isUnlocked ? "#e2e8f0" : "#64748b";
+    const icon = isCompleted ? "✓" : isUnlocked ? "●" : "🔒";
+    ctx.fillText(`L${lvl} ${icon}`, x + pillW / 2, y + 18);
+  }
+}
+
 function render() {
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
@@ -1425,6 +1508,7 @@ function render() {
   drawPlayerStatus();
   drawAlignmentHUD();
   drawLevelInstructions();
+  drawLevelProgressionBar();
   drawLevelComplete();
   drawGameOver();
 
@@ -1473,6 +1557,12 @@ function setupInput() {
       loadLevel(levelState.currentLevel);
     } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel < 4) {
       loadLevel(levelState.currentLevel + 1);
+    } else if (e.code === "F1" || e.code === "F2" || e.code === "F3" || e.code === "F4") {
+      e.preventDefault();
+      const targetLvl = Number(e.code.slice(1));
+      if (targetLvl <= progressSystem.unlockedLevel) {
+        loadLevel(targetLvl);
+      }
     } else if (e.code === "KeyM") {
       audioSystem.muted = !audioSystem.muted;
       if (audioSystem.masterGain) {
@@ -1634,6 +1724,8 @@ function init() {
   canvas.width = GAME_CONFIG.width;
   canvas.height = GAME_CONFIG.height;
 
+  loadProgress();
+  loadLevel(1);
   setupInput();
   gameState.running = true;
   lastTime = performance.now();
