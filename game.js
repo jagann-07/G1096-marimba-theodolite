@@ -1868,15 +1868,24 @@ function setupInput() {
 
 function loadLevel(levelNum) {
   fxSystem.screenFade = 0.85;
+  fxSystem.sparks.length = 0;
+  fxSystem.waves.length = 0;
   levelState.currentLevel = levelNum;
   levelState.stage = 1;
   levelState.levelComplete = false;
   gameState.gameOver = false;
+  gameState.paused = false;
   gameState.running = true;
   player.x = 640;
   player.y = 415;
   player.energy = player.maxEnergy;
+  player.mallet.isSwinging = false;
+  player.mallet.cooldown = 0;
+  player.strikeEffect.active = false;
   laserViaduct.obstacle.active = true;
+  laserViaduct.interferenceActive = false;
+  laserViaduct.obstacleBlocked = false;
+  laserViaduct.bridgeActive = false;
 
   if (levelNum === 1) {
     theodoliteSystem.tolerance = 0.04;
@@ -1951,6 +1960,9 @@ function loadLevel(levelNum) {
     sentries[1].speed = 145;
     sentries[1].hearingRadius = 230;
   }
+
+  clampNodeAngle(theodoliteSystem.nodes[0]);
+  clampNodeAngle(theodoliteSystem.nodes[1]);
 
   sentries[0].x = 640;
   sentries[0].y = 560;

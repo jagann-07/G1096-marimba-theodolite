@@ -1,26 +1,22 @@
-# G1096-Marimba-Theodolite
+# G1096: Marimba Theodolite
 
-An HTML5 Canvas & JavaScript game project.
+An HTML5 Canvas 2D acoustic-laser puzzle game set in a percussion amphitheater. Align two-node theodolite transit scopes using mallet-pitch controls, clear crystal obstacles, avoid off-beat acoustic dampeners and sound-sensitive sentries, and activate glowing laser viaducts across deep chasms.
 
-## Project Structure
+## Features
+- **4 Playable Levels** with `localStorage` progression, automatic unlocking, and replay support (`F1`–`F4` or Level Select).
+- **Two-Node Theodolite System** with visual sight markers, pitch feedback (`Hz` & musical note), and invalid-angle clamping.
+- **Laser Viaducts & Physics** with crystal obstacle clearing, hard-light chasm bridges, and 2D circle/AABB collision resolution.
+- **Off-Beat Acoustic Dampeners & Sound-Sensitive Sentries** with pre-activation warnings, interference fields, patrol routes, and alert/game-over states.
+- **Web Audio API** ambient marimba ostinato, mallet/laser/dampener/sentry sound effects, and mute/volume controls.
+- **Interactive UI** with Main Menu, Level Select, Pause/Restart/Mute HUD buttons, and animated win/lose screens.
 
-```text
-G1096-Marimba-Theodolite/
-├── index.html          # Main HTML5 entry point
-├── style.css           # Canvas layout and styling
-├── game.js             # Core game loop and Canvas 2D setup
-├── README.md           # Project documentation
-├── docs/               # Project documentation folder
-└── assets/
-    ├── images/         # Static images
-    ├── sounds/         # Audio and sound effects
-    └── sprites/        # Sprite sheets and animations
-```
+## Controls
+- **Move**: `WASD` or `Arrow` keys
+- **Aim & Swing Mallet**: `Mouse` + `Left Click` or `Space`
+- **Select Theodolite Node**: `1`, `2`, or `Tab`
+- **Adjust Theodolite Pitch / Angle**: `Q` / `E` or `Mouse Wheel` (hold `Shift` for fine precision)
+- **Pause / Restart / Next Level**: `P` / `R` / `N`
+- **Audio**: `M` (Mute), `-` / `=` (Volume)
 
-## Running Locally
-
-Open `index.html` in a modern browser or serve the folder with a local static server:
-
-```bash
-npx serve .
-```
+## Deployment
+This is a static HTML5/CSS/JS project (`index.html`, `style.css`, `game.js`) ready for **GitHub** and **Vercel** (zero build step required; set output directory to `.`).
