@@ -439,11 +439,11 @@ function updatePlayer(dt) {
 
   resolveCollisions();
 
-  // Level 1 completion: cross active laser bridge onto either side platform
+  // Level completion: cross active laser bridge onto either side platform
   if (!levelState.levelComplete && laserViaduct.bridgeActive) {
     if (player.x <= 360 || player.x >= 920) {
       levelState.levelComplete = true;
-      gameState.score += 500;
+      gameState.score += levelState.currentLevel === 1 ? 500 : 1000;
       playLaserActivateSound();
     }
   }
@@ -1300,11 +1300,11 @@ function drawLevelInstructions() {
   ctx.fillStyle = "#cbd5e1";
   ctx.font = "12px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(
-    "LEVEL 1: 1) Strike crystal to clear  |  2) Align Node A & B (1/2/Tab, Q/E/Wheel, or Mallet)  |  3) Cross the laser bridge",
-    GAME_CONFIG.width / 2,
-    73
-  );
+  const text =
+    levelState.currentLevel === 1
+      ? "LEVEL 1: 1) Strike crystal to clear  |  2) Align Node A & B (1/2/Tab, Q/E/Wheel, or Mallet)  |  3) Cross the laser bridge"
+      : "LEVEL 2 (HARD): Tight ±1.4° pitch alignment  |  Time swings around dampeners & sentries  |  Clear crystal & cross bridge";
+  ctx.fillText(text, GAME_CONFIG.width / 2, 73);
 }
 
 function drawLevelComplete() {
@@ -1316,7 +1316,7 @@ function drawLevelComplete() {
   ctx.textAlign = "center";
   ctx.fillStyle = "#10b981";
   ctx.font = "bold 44px system-ui, sans-serif";
-  ctx.fillText("LEVEL 1 COMPLETE!", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
+  ctx.fillText(`LEVEL ${levelState.currentLevel} COMPLETE!`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
 
   ctx.fillStyle = "#fbbf24";
   ctx.font = "bold 20px system-ui, sans-serif";
@@ -1324,7 +1324,11 @@ function drawLevelComplete() {
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "16px system-ui, sans-serif";
-  ctx.fillText("Press R to Replay Level 1", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
+  const prompt =
+    levelState.currentLevel === 1
+      ? "Press N for Level 2  |  Press R to Replay Level 1"
+      : "All Levels Cleared!  |  Press R to Replay Level 2";
+  ctx.fillText(prompt, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
 }
 
 function drawGameOver() {
@@ -1406,7 +1410,9 @@ function setupInput() {
     } else if (e.code === "Digit2") {
       theodoliteSystem.selectedIndex = 1;
     } else if (e.code === "KeyR" && (gameState.gameOver || levelState.levelComplete)) {
-      resetGame();
+      loadLevel(levelState.currentLevel);
+    } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel === 1) {
+      loadLevel(2);
     } else if (e.code === "KeyM") {
       audioSystem.muted = !audioSystem.muted;
       if (audioSystem.masterGain) {
@@ -1460,16 +1466,42 @@ function setupInput() {
   );
 }
 
-function resetGame() {
+function loadLevel(levelNum) {
+  levelState.currentLevel = levelNum;
+  levelState.levelComplete = false;
   gameState.gameOver = false;
   gameState.running = true;
-  levelState.levelComplete = false;
   player.x = 640;
   player.y = 415;
   player.energy = player.maxEnergy;
   laserViaduct.obstacle.active = true;
-  theodoliteSystem.nodes[0].angle = -0.25;
-  theodoliteSystem.nodes[1].angle = Math.PI + 0.25;
+
+  if (levelNum === 1) {
+    theodoliteSystem.tolerance = 0.04;
+    theodoliteSystem.nodes[0].angle = -0.25;
+    theodoliteSystem.nodes[0].targetAngle = 0;
+    theodoliteSystem.nodes[1].angle = Math.PI + 0.25;
+    theodoliteSystem.nodes[1].targetAngle = Math.PI;
+    dampeners[0].speed = 1.35;
+    dampeners[1].speed = 1.85;
+    sentries[0].speed = 75;
+    sentries[0].hearingRadius = 175;
+    sentries[1].speed = 85;
+    sentries[1].hearingRadius = 165;
+  } else {
+    theodoliteSystem.tolerance = 0.025;
+    theodoliteSystem.nodes[0].angle = 0.35;
+    theodoliteSystem.nodes[0].targetAngle = -0.18;
+    theodoliteSystem.nodes[1].angle = Math.PI - 0.35;
+    theodoliteSystem.nodes[1].targetAngle = Math.PI + 0.18;
+    dampeners[0].speed = 2.1;
+    dampeners[1].speed = 2.5;
+    sentries[0].speed = 105;
+    sentries[0].hearingRadius = 205;
+    sentries[1].speed = 110;
+    sentries[1].hearingRadius = 195;
+  }
+
   sentries[0].x = 640;
   sentries[0].y = 560;
   sentries[0].alertLevel = 0;
@@ -1478,6 +1510,10 @@ function resetGame() {
   sentries[1].y = 460;
   sentries[1].alertLevel = 0;
   sentries[1].state = "PATROL";
+}
+
+function resetGame() {
+  loadLevel(levelState.currentLevel);
 }
 
 function init() {
