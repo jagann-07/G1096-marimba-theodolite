@@ -99,6 +99,7 @@ const theodoliteSystem = {
 const laserViaduct = {
   bridgeActive: false,
   obstacleBlocked: false,
+  interferenceActive: false,
   obstacle: {
     x: 640,
     y: 382,
@@ -106,6 +107,41 @@ const laserViaduct = {
     active: true,
   },
 };
+
+const dampeners = [
+  {
+    x: 640,
+    y: 400,
+    baseX: 640,
+    baseY: 400,
+    rangeX: 115,
+    rangeY: 0,
+    speed: 1.35,
+    phaseOffset: 0.7,
+    cyclePeriod: 4.2,
+    activeStart: 2.4,
+    warningLead: 0.7,
+    fieldRadius: 65,
+    isWarning: false,
+    isActive: false,
+  },
+  {
+    x: 640,
+    y: 530,
+    baseX: 640,
+    baseY: 530,
+    rangeX: 80,
+    rangeY: 32,
+    speed: 1.85,
+    phaseOffset: 2.1,
+    cyclePeriod: 3.6,
+    activeStart: 2.0,
+    warningLead: 0.65,
+    fieldRadius: 60,
+    isWarning: false,
+    isActive: false,
+  },
+];
 
 const ambientParticles = Array.from({ length: 45 }, (_, i) => ({
   x: (i * 97) % GAME_CONFIG.width,
@@ -145,12 +181,13 @@ function clampNodeAngle(node) {
 }
 
 function triggerMalletSwing() {
-  if (player.mallet.isSwinging || player.mallet.cooldown > 0 || player.energy < 10) {
+  const energyCost = player.isInterfered ? 18 : 10;
+  if (player.mallet.isSwinging || player.mallet.cooldown > 0 || player.energy < energyCost) {
     return;
   }
   player.mallet.isSwinging = true;
   player.mallet.swingTimer = 0;
-  player.energy = Math.max(0, player.energy - 10);
+  player.energy = Math.max(0, player.energy - energyCost);
 
   const reach = 42;
   const strikeX = player.x + Math.cos(player.mallet.aimAngle) * reach;
@@ -161,15 +198,15 @@ function triggerMalletSwing() {
   player.strikeEffect.x = strikeX;
   player.strikeEffect.y = strikeY;
 
-  // Mallet-based pitch & angle adjustment when striking near a theodolite node
+  // Mallet-based pitch & angle adjustment (dampened when interfered)
+  const adjustFactor = player.isInterfered ? 0.12 : 0.35;
   theodoliteSystem.nodes.forEach((node, idx) => {
     const dist = Math.hypot(strikeX - node.x, strikeY - (node.y - 20));
     if (dist <= 85) {
       theodoliteSystem.selectedIndex = idx;
       const aimToCursor = Math.atan2(input.mouse.y - (node.y - 38), input.mouse.x - node.x);
       let diff = normalizeAngle(aimToCursor - node.angle);
-      // Smoothly nudge toward cursor angle, clamped to valid range
-      node.angle += Math.max(-0.18, Math.min(0.18, diff * 0.35));
+      node.angle += Math.max(-0.18, Math.min(0.18, diff * adjustFactor));
       clampNodeAngle(node);
     }
   });
@@ -323,6 +360,33 @@ function normalizeAngle(angle) {
   return a;
 }
 
+function updateDampeners() {
+  let playerHit = false;
+  let laserHit = false;
+
+  for (const d of dampeners) {
+    const t = gameState.elapsedTime;
+    d.x = d.baseX + Math.sin(t * d.speed + d.phaseOffset) * d.rangeX;
+    d.y = d.baseY + Math.cos(t * d.speed * 1.2 + d.phaseOffset) * d.rangeY;
+
+    const cyclePos = (t + d.phaseOffset) % d.cyclePeriod;
+    d.isActive = cyclePos >= d.activeStart;
+    d.isWarning = !d.isActive && cyclePos >= d.activeStart - d.warningLead;
+
+    if (d.isActive) {
+      if (Math.hypot(player.x - d.x, player.y - d.y) <= d.fieldRadius + player.radius) {
+        playerHit = true;
+      }
+      if (Math.abs(d.y - 382) <= d.fieldRadius && d.x >= 525 - d.fieldRadius && d.x <= 755 + d.fieldRadius) {
+        laserHit = true;
+      }
+    }
+  }
+
+  player.isInterfered = playerHit;
+  laserViaduct.interferenceActive = laserHit;
+}
+
 function updateTheodolites(dt) {
   const node = theodoliteSystem.nodes[theodoliteSystem.selectedIndex];
   const isFine = input.keys["ShiftLeft"] || input.keys["ShiftRight"];
@@ -343,7 +407,8 @@ function updateTheodolites(dt) {
 
   theodoliteSystem.isConnected = theodoliteSystem.nodes.every((n) => n.aligned);
   laserViaduct.obstacleBlocked = theodoliteSystem.isConnected && laserViaduct.obstacle.active;
-  laserViaduct.bridgeActive = theodoliteSystem.isConnected && !laserViaduct.obstacle.active;
+  laserViaduct.bridgeActive =
+    theodoliteSystem.isConnected && !laserViaduct.obstacle.active && !laserViaduct.interferenceActive;
 }
 
 function update(dt) {
@@ -356,6 +421,7 @@ function update(dt) {
     gameState.fps = Math.round(1 / dt);
   }
 
+  updateDampeners();
   updatePlayer(dt);
   updateTheodolites(dt);
 
@@ -869,11 +935,13 @@ function drawAlignmentHUD() {
     : laserViaduct.obstacleBlocked
       ? "#f59e0b"
       : "#94a3b8";
-  const bridgeText = laserViaduct.bridgeActive
-    ? "BRIDGE: ACTIVE"
-    : laserViaduct.obstacleBlocked
-      ? "BRIDGE: BLOCKED"
-      : "BRIDGE: INACTIVE";
+  const bridgeText = laserViaduct.interferenceActive
+    ? "BRIDGE: INTERFERENCE"
+    : laserViaduct.bridgeActive
+      ? "BRIDGE: ACTIVE"
+      : laserViaduct.obstacleBlocked
+        ? "BRIDGE: BLOCKED"
+        : "BRIDGE: INACTIVE";
   ctx.fillText(`Theodolite  |  ${bridgeText}`, panelX + 12, panelY + 22);
 
   ctx.font = "12px system-ui, sans-serif";
@@ -893,6 +961,59 @@ function drawAlignmentHUD() {
   ctx.fillText("1/2/Tab: Node | Q/E/Wheel: Pitch | Mallet: Strike", panelX + 12, panelY + 72);
 }
 
+function drawDampeners() {
+  for (const d of dampeners) {
+    ctx.save();
+    ctx.translate(d.x, d.y);
+
+    // Interference field
+    if (d.isActive) {
+      const pulse = 0.25 + 0.12 * Math.sin(gameState.elapsedTime * 10);
+      ctx.fillStyle = `rgba(244, 63, 94, ${pulse.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, d.fieldRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#f43f5e";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (d.isWarning) {
+      const flash = Math.sin(gameState.elapsedTime * 18) > 0;
+      ctx.strokeStyle = flash ? "#f59e0b" : "#f43f5e";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, d.fieldRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("! DAMPENING !", 0, -20);
+    } else {
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, d.fieldRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Dampener core orb
+    ctx.fillStyle = d.isActive ? "#f43f5e" : d.isWarning ? "#f59e0b" : "#475569";
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
 function render() {
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
@@ -904,6 +1025,7 @@ function render() {
   // Two-Node Theodolite System
   drawTheodoliteSystem();
 
+  drawDampeners();
   drawPlayer();
   drawParticles();
   drawPlayerStatus();
