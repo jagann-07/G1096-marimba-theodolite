@@ -1401,21 +1401,23 @@ function drawLevelInstructions() {
 function drawLevelComplete() {
   if (!levelState.levelComplete) return;
 
-  ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
+  ctx.fillStyle = "rgba(7, 11, 20, 0.85)";
   ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
 
-  // Dramatic victory animation for Level 4
-  if (levelState.currentLevel === 4) {
-    const t = performance.now() * 0.002;
-    for (let i = 0; i < 4; i++) {
-      const r = ((t * 140 + i * 90) % 360) + 20;
-      const alpha = Math.max(0, 1 - r / 380);
-      ctx.strokeStyle = i % 2 === 0 ? `rgba(56, 189, 248, ${alpha.toFixed(2)})` : `rgba(251, 191, 36, ${alpha.toFixed(2)})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(GAME_CONFIG.width / 2, GAME_CONFIG.height / 2, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+  // Animated harmonic victory rings (extra dramatic for Level 4)
+  const t = performance.now() * 0.002;
+  const ringCount = levelState.currentLevel === 4 ? 4 : 2;
+  for (let i = 0; i < ringCount; i++) {
+    const r = ((t * 140 + i * 90) % 360) + 20;
+    const alpha = Math.max(0, 1 - r / 380);
+    ctx.strokeStyle =
+      i % 2 === 0
+        ? `rgba(56, 189, 248, ${alpha.toFixed(2)})`
+        : `rgba(251, 191, 36, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 20, r, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   ctx.textAlign = "center";
@@ -1423,35 +1425,43 @@ function drawLevelComplete() {
   ctx.font = "bold 44px system-ui, sans-serif";
   const title =
     levelState.currentLevel === 4 ? "GRAND FINALE VICTORY!" : `LEVEL ${levelState.currentLevel} COMPLETE!`;
-  ctx.fillText(title, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
+  ctx.fillText(title, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 60);
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillText(`Laser Viaduct Stabilized  |  Score: ${gameState.score}`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 12);
+  ctx.fillText(
+    `Laser Viaduct Stabilized  |  Score: ${gameState.score}`,
+    GAME_CONFIG.width / 2,
+    GAME_CONFIG.height / 2 - 18
+  );
 
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "16px system-ui, sans-serif";
-  const prompt =
-    levelState.currentLevel < 4
-      ? `Press N for Level ${levelState.currentLevel + 1}  |  Press R to Replay Level ${levelState.currentLevel}`
-      : "Amphitheater Mastered!  |  Press R to Replay Level 4";
-  ctx.fillText(prompt, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
+  if (levelState.currentLevel < 4) {
+    drawButton("BTN_NEXT_LEVEL", GAME_CONFIG.width / 2 - 210, GAME_CONFIG.height / 2 + 25, 195, 46, `NEXT: LEVEL ${levelState.currentLevel + 1} (N)`, "#10b981");
+    drawButton("BTN_RESTART", GAME_CONFIG.width / 2 + 15, GAME_CONFIG.height / 2 + 25, 195, 46, "REPLAY (R)", "#38bdf8");
+  } else {
+    drawButton("BTN_RESTART", GAME_CONFIG.width / 2 - 100, GAME_CONFIG.height / 2 + 25, 200, 46, "REPLAY LEVEL 4 (R)", "#fbbf24");
+  }
+  drawButton("BTN_MENU", GAME_CONFIG.width / 2 - 90, GAME_CONFIG.height / 2 + 86, 180, 40, "MAIN MENU", "#94a3b8");
 }
 
 function drawGameOver() {
   if (!gameState.gameOver) return;
 
-  ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
+  const pulse = 0.78 + 0.08 * Math.sin(performance.now() * 0.008);
+  ctx.fillStyle = `rgba(15, 5, 10, ${pulse.toFixed(2)})`;
   ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#f43f5e";
   ctx.font = "bold 44px system-ui, sans-serif";
-  ctx.fillText("DETECTED BY ACOUSTIC SENTRY", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 20);
+  ctx.fillText("DETECTED BY ACOUSTIC SENTRY", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 50);
 
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#cbd5e1";
   ctx.font = "18px system-ui, sans-serif";
-  ctx.fillText("Press R to Restart", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 24);
+  ctx.fillText(`Level ${levelState.currentLevel} Failed — Watch your acoustic noise!`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 10);
+
+  drawButton("BTN_RESTART", GAME_CONFIG.width / 2 - 200, GAME_CONFIG.height / 2 + 28, 185, 46, "INSTANT RESTART (R)", "#f43f5e");
+  drawButton("BTN_MENU", GAME_CONFIG.width / 2 + 15, GAME_CONFIG.height / 2 + 28, 185, 46, "MAIN MENU", "#94a3b8");
 }
 
 function drawLevelProgressionBar() {
@@ -1732,6 +1742,8 @@ function setupInput() {
         } else if (btn.id === "BTN_RESTART") {
           gameState.paused = false;
           loadLevel(levelState.currentLevel);
+        } else if (btn.id === "BTN_NEXT_LEVEL" && levelState.currentLevel < 4) {
+          loadLevel(levelState.currentLevel + 1);
         } else if (btn.id === "BTN_MUTE") {
           audioSystem.muted = !audioSystem.muted;
           if (audioSystem.masterGain) {
