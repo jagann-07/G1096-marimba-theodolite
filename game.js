@@ -1629,8 +1629,36 @@ function drawMainMenu() {
   ctx.font = "20px system-ui, sans-serif";
   ctx.fillText("Acoustic Laser Viaduct Puzzle", GAME_CONFIG.width / 2, 272);
 
-  drawButton("MENU_PLAY", GAME_CONFIG.width / 2 - 120, 340, 240, 50, `PLAY (LEVEL ${progressSystem.unlockedLevel})`, "#10b981");
-  drawButton("MENU_LEVELS", GAME_CONFIG.width / 2 - 120, 410, 240, 50, "LEVEL SELECT", "#38bdf8");
+  drawButton("MENU_PLAY", GAME_CONFIG.width / 2 - 120, 310, 240, 48, `PLAY (LEVEL ${progressSystem.unlockedLevel})`, "#10b981");
+  drawButton("MENU_LEVELS", GAME_CONFIG.width / 2 - 120, 372, 240, 48, "LEVEL SELECT", "#38bdf8");
+
+  // Controls & How to Play panel
+  const boxW = 620;
+  const boxH = 175;
+  const boxX = GAME_CONFIG.width / 2 - boxW / 2;
+  const boxY = 445;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText("HOW TO PLAY & CONTROLS", GAME_CONFIG.width / 2, boxY + 26);
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText("1) Strike the crystal obstacle with your mallet (Space / Left Click) to clear the beam.", GAME_CONFIG.width / 2, boxY + 52);
+  ctx.fillText("2) Select Node A/B (1, 2, Tab) and align pitch/angle (Q / E / Wheel, +Shift for fine).", GAME_CONFIG.width / 2, boxY + 76);
+  ctx.fillText("3) Avoid active dampeners & quiet sentries, then cross the laser bridge to win!", GAME_CONFIG.width / 2, boxY + 100);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.fillText("Move: WASD / Arrows  |  Pause: P  |  Restart: R  |  Audio: M / - / =  |  Levels: F1-F4", GAME_CONFIG.width / 2, boxY + 138);
 }
 
 function drawLevelSelect() {
