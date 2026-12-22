@@ -30,9 +30,36 @@ const gameState = {
 const input = {
   keys: Object.create(null),
   mouse: {
+    x: 640,
+    y: 405,
+    isDown: false,
+  },
+};
+
+const player = {
+  x: 640,
+  y: 415,
+  vx: 0,
+  vy: 0,
+  speed: 260,
+  facing: 1,
+  walkCycle: 0,
+  isMoving: false,
+  energy: 100,
+  maxEnergy: 100,
+  mallet: {
+    aimAngle: 0,
+    isSwinging: false,
+    swingTimer: 0,
+    swingDuration: 0.22,
+    cooldown: 0,
+  },
+  strikeEffect: {
+    active: false,
     x: 0,
     y: 0,
-    isDown: false,
+    timer: 0,
+    duration: 0.3,
   },
 };
 
@@ -56,6 +83,87 @@ const stars = Array.from({ length: 60 }, (_, i) => ({
 let lastTime = 0;
 let animationFrameId = null;
 
+function triggerMalletSwing() {
+  if (player.mallet.isSwinging || player.mallet.cooldown > 0 || player.energy < 10) {
+    return;
+  }
+  player.mallet.isSwinging = true;
+  player.mallet.swingTimer = 0;
+  player.energy = Math.max(0, player.energy - 10);
+
+  const reach = 42;
+  player.strikeEffect.active = true;
+  player.strikeEffect.timer = 0;
+  player.strikeEffect.x = player.x + Math.cos(player.mallet.aimAngle) * reach;
+  player.strikeEffect.y = player.y - 18 + Math.sin(player.mallet.aimAngle) * reach;
+}
+
+function updatePlayer(dt) {
+  let moveX = 0;
+  let moveY = 0;
+
+  if (input.keys["KeyW"] || input.keys["ArrowUp"]) moveY -= 1;
+  if (input.keys["KeyS"] || input.keys["ArrowDown"]) moveY += 1;
+  if (input.keys["KeyA"] || input.keys["ArrowLeft"]) moveX -= 1;
+  if (input.keys["KeyD"] || input.keys["ArrowRight"]) moveX += 1;
+
+  if (moveX !== 0 && moveY !== 0) {
+    const inv = 1 / Math.SQRT2;
+    moveX *= inv;
+    moveY *= inv;
+  }
+
+  player.vx = moveX * player.speed;
+  player.vy = moveY * player.speed;
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Keep player on the walkable central walkway & dais
+  player.y = Math.max(390, Math.min(675, player.y));
+  const t = (player.y - 390) / (720 - 390);
+  const minX = 540 - t * 90 + 20;
+  const maxX = 740 + t * 90 - 20;
+  player.x = Math.max(minX, Math.min(maxX, player.x));
+
+  player.isMoving = moveX !== 0 || moveY !== 0;
+  if (player.isMoving) {
+    player.walkCycle += dt * 12;
+  } else {
+    player.walkCycle = 0;
+  }
+
+  // Aim mallet toward mouse cursor
+  const dx = input.mouse.x - player.x;
+  const dy = input.mouse.y - (player.y - 20);
+  player.mallet.aimAngle = Math.atan2(dy, dx);
+  player.facing = dx >= 0 ? 1 : -1;
+
+  // Mallet swing & cooldown
+  if (input.keys["Space"] || input.mouse.isDown) {
+    triggerMalletSwing();
+  }
+
+  if (player.mallet.isSwinging) {
+    player.mallet.swingTimer += dt;
+    if (player.mallet.swingTimer >= player.mallet.swingDuration) {
+      player.mallet.isSwinging = false;
+      player.mallet.cooldown = 0.12;
+    }
+  } else if (player.mallet.cooldown > 0) {
+    player.mallet.cooldown = Math.max(0, player.mallet.cooldown - dt);
+  }
+
+  if (player.strikeEffect.active) {
+    player.strikeEffect.timer += dt;
+    if (player.strikeEffect.timer >= player.strikeEffect.duration) {
+      player.strikeEffect.active = false;
+    }
+  }
+
+  // Regenerate resonance energy
+  player.energy = Math.min(player.maxEnergy, player.energy + 18 * dt);
+}
+
 function update(dt) {
   if (!gameState.running || gameState.paused) {
     return;
@@ -65,6 +173,8 @@ function update(dt) {
   if (dt > 0) {
     gameState.fps = Math.round(1 / dt);
   }
+
+  updatePlayer(dt);
 
   for (const p of ambientParticles) {
     p.y -= p.speedY * dt;
@@ -302,6 +412,136 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+function drawPlayer() {
+  const bob = player.isMoving ? Math.abs(Math.sin(player.walkCycle)) * 4 : 0;
+  const stride = player.isMoving ? Math.sin(player.walkCycle) * 7 : 0;
+
+  ctx.save();
+  ctx.translate(player.x, player.y);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 18, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-6, -12 - bob * 0.3);
+  ctx.lineTo(-6 + stride, 2);
+  ctx.moveTo(6, -12 - bob * 0.3);
+  ctx.lineTo(6 - stride, 2);
+  ctx.stroke();
+
+  // Tunic / Body
+  ctx.fillStyle = "#1e3a8a";
+  ctx.beginPath();
+  ctx.roundRect(-12, -34 - bob, 24, 24, 6);
+  ctx.fill();
+  ctx.strokeStyle = "#fbbf24";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = "#f1f5f9";
+  ctx.beginPath();
+  ctx.arc(0, -44 - bob, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Theodolite Visor / Goggles
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillRect(player.facing === 1 ? 1 : -9, -47 - bob, 8, 5);
+
+  // Mallet Arm & Marimba Mallet
+  let swingOffset = 0;
+  if (player.mallet.isSwinging) {
+    const progress = player.mallet.swingTimer / player.mallet.swingDuration;
+    swingOffset = Math.sin(progress * Math.PI) * 1.15;
+  }
+
+  ctx.save();
+  ctx.translate(0, -24 - bob);
+  ctx.rotate(player.mallet.aimAngle + swingOffset * player.facing);
+
+  // Wooden shaft
+  ctx.strokeStyle = "#b45309";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(4, 0);
+  ctx.lineTo(36, 0);
+  ctx.stroke();
+
+  // Mallet head (wrapped yarn + brass core)
+  ctx.fillStyle = "#fbbf24";
+  ctx.beginPath();
+  ctx.arc(38, 0, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.restore();
+  ctx.restore();
+
+  // Mallet strike resonance ring
+  if (player.strikeEffect.active) {
+    const p = player.strikeEffect.timer / player.strikeEffect.duration;
+    const radius = 8 + p * 26;
+    ctx.save();
+    ctx.globalAlpha = 1 - p;
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(player.strikeEffect.x, player.strikeEffect.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawPlayerStatus() {
+  const panelX = 20;
+  const panelY = GAME_CONFIG.height - 96;
+  const panelW = 290;
+  const panelH = 76;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 8);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Position & Mallet State
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  const malletStatus = player.mallet.isSwinging ? "SWINGING" : "READY";
+  ctx.fillText(
+    `Pos: (${Math.round(player.x)}, ${Math.round(player.y)})  |  Mallet: ${malletStatus}`,
+    panelX + 12,
+    panelY + 22
+  );
+
+  // Resonance Energy Bar
+  const barX = panelX + 12;
+  const barY = panelY + 34;
+  const barW = panelW - 24;
+  const barH = 10;
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(barX, barY, barW, barH);
+  ctx.fillStyle = player.energy > 25 ? "#38bdf8" : "#f59e0b";
+  ctx.fillRect(barX, barY, barW * (player.energy / player.maxEnergy), barH);
+
+  // Controls hint
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("WASD/Arrows: Move  |  Mouse/Space: Mallet", panelX + 12, panelY + 62);
+}
+
 function render() {
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
@@ -315,7 +555,9 @@ function render() {
   drawTheodolite(525, 420, -0.25 + sway);
   drawTheodolite(755, 420, Math.PI + 0.25 - sway);
 
+  drawPlayer();
   drawParticles();
+  drawPlayerStatus();
 
   // Header overlay
   ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
