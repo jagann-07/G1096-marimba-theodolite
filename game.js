@@ -31,6 +31,34 @@ const gameState = {
 
 const uiButtons = [];
 
+const fxSystem = {
+  sparks: [],
+  waves: [],
+  screenFade: 0,
+};
+
+function spawnSparks(x, y, color, count = 6) {
+  for (let i = 0; i < count; i++) {
+    if (fxSystem.sparks.length >= 40) fxSystem.sparks.shift();
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 50 + Math.random() * 110;
+    fxSystem.sparks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+      color,
+    });
+  }
+}
+
+function spawnAcousticWave(x, y, maxRadius, color) {
+  if (fxSystem.waves.length >= 12) fxSystem.waves.shift();
+  fxSystem.waves.push({ x, y, radius: 10, maxRadius, color, alpha: 0.7 });
+}
+
 const levelState = {
   currentLevel: 1,
   stage: 1,
@@ -385,6 +413,8 @@ function triggerMalletSwing() {
 
   // Emit sound wave that sentries can detect (louder if interfered)
   emitSoundWave(strikeX, strikeY, player.isInterfered ? 55 : 28);
+  spawnAcousticWave(strikeX, strikeY, player.isInterfered ? 120 : 80, player.isInterfered ? "#f43f5e" : "#38bdf8");
+  spawnSparks(strikeX, strikeY, "#fbbf24", 6);
   const selectedNode = theodoliteSystem.nodes[theodoliteSystem.selectedIndex];
   playMalletSound(selectedNode.pitchHz, player.isInterfered);
 }
@@ -700,6 +730,56 @@ function updateTheodolites(dt) {
     theodoliteSystem.isConnected && !laserViaduct.obstacle.active && !laserViaduct.interferenceActive;
 }
 
+function updateFX(dt) {
+  if (fxSystem.screenFade > 0) {
+    fxSystem.screenFade = Math.max(0, fxSystem.screenFade - dt * 2.5);
+  }
+
+  for (let i = fxSystem.sparks.length - 1; i >= 0; i--) {
+    const s = fxSystem.sparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.life -= dt;
+    if (s.life <= 0) {
+      fxSystem.sparks.splice(i, 1);
+    }
+  }
+
+  for (let i = fxSystem.waves.length - 1; i >= 0; i--) {
+    const w = fxSystem.waves[i];
+    w.radius += 160 * dt;
+    w.alpha = Math.max(0, 0.7 * (1 - w.radius / w.maxRadius));
+    if (w.radius >= w.maxRadius) {
+      fxSystem.waves.splice(i, 1);
+    }
+  }
+
+  if (laserViaduct.obstacleBlocked && Math.random() < 0.25) {
+    spawnSparks(laserViaduct.obstacle.x, laserViaduct.obstacle.y, "#f59e0b", 1);
+  }
+}
+
+function drawFX() {
+  for (const w of fxSystem.waves) {
+    ctx.save();
+    ctx.globalAlpha = w.alpha;
+    ctx.strokeStyle = w.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  for (const s of fxSystem.sparks) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
+    ctx.fillStyle = s.color;
+    ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
+    ctx.restore();
+  }
+}
+
 function update(dt) {
   if (gameState.screen !== "PLAYING" || !gameState.running || gameState.paused || levelState.levelComplete) {
     gameState.elapsedTime += dt;
@@ -716,6 +796,7 @@ function update(dt) {
   updatePlayer(dt);
   updateTheodolites(dt);
   updateAudio(dt);
+  updateFX(dt);
 
   for (const p of ambientParticles) {
     p.y -= p.speedY * dt;
@@ -984,10 +1065,13 @@ function drawLaserBeam(x1, y1, x2, y2, color) {
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 2;
   ctx.shadowBlur = 0;
+  ctx.setLineDash([14, 10]);
+  ctx.lineDashOffset = -gameState.elapsedTime * 90;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(x2, y2);
   ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
 }
 
@@ -1610,6 +1694,7 @@ function render() {
   drawSentries();
   drawPlayer();
   drawParticles();
+  drawFX();
 
   if (gameState.screen === "MENU") {
     drawMainMenu();
@@ -1649,6 +1734,11 @@ function render() {
   drawLevelComplete();
   drawGameOver();
   drawPauseOverlay();
+
+  if (fxSystem.screenFade > 0) {
+    ctx.fillStyle = `rgba(7, 11, 20, ${fxSystem.screenFade.toFixed(2)})`;
+    ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+  }
 }
 
 function gameLoop(timestamp) {
@@ -1777,6 +1867,7 @@ function setupInput() {
 }
 
 function loadLevel(levelNum) {
+  fxSystem.screenFade = 0.85;
   levelState.currentLevel = levelNum;
   levelState.stage = 1;
   levelState.levelComplete = false;
