@@ -30,6 +30,7 @@ const gameState = {
 
 const levelState = {
   currentLevel: 1,
+  stage: 1,
   levelComplete: false,
 };
 
@@ -439,9 +440,22 @@ function updatePlayer(dt) {
 
   resolveCollisions();
 
-  // Level completion: cross active laser bridge onto either side platform
+  // Level completion: cross active laser bridge onto side platforms
   if (!levelState.levelComplete && laserViaduct.bridgeActive) {
-    if (player.x <= 360 || player.x >= 920) {
+    if (levelState.currentLevel === 3) {
+      if (levelState.stage === 1 && player.x <= 360) {
+        levelState.stage = 2;
+        gameState.score += 500;
+        laserViaduct.obstacle.active = true;
+        theodoliteSystem.nodes[0].targetAngle = 0.22;
+        theodoliteSystem.nodes[1].targetAngle = Math.PI - 0.22;
+        playLaserActivateSound();
+      } else if (levelState.stage === 2 && player.x >= 920) {
+        levelState.levelComplete = true;
+        gameState.score += 1500;
+        playLaserActivateSound();
+      }
+    } else if (player.x <= 360 || player.x >= 920) {
       levelState.levelComplete = true;
       gameState.score += levelState.currentLevel === 1 ? 500 : 1000;
       playLaserActivateSound();
@@ -1303,7 +1317,11 @@ function drawLevelInstructions() {
   const text =
     levelState.currentLevel === 1
       ? "LEVEL 1: 1) Strike crystal to clear  |  2) Align Node A & B (1/2/Tab, Q/E/Wheel, or Mallet)  |  3) Cross the laser bridge"
-      : "LEVEL 2 (HARD): Tight ±1.4° pitch alignment  |  Time swings around dampeners & sentries  |  Clear crystal & cross bridge";
+      : levelState.currentLevel === 2
+        ? "LEVEL 2 (HARD): Tight ±1.4° pitch alignment  |  Time swings around dampeners & sentries  |  Clear crystal & cross bridge"
+        : levelState.stage === 1
+          ? "LEVEL 3 (STAGE 1/2): Align ±1.1° & clear crystal  |  Cross to LEFT Marimba platform to unlock Stage 2"
+          : "LEVEL 3 (STAGE 2/2): Crystal respawned & targets shifted!  |  Re-align, clear crystal & cross to RIGHT platform";
   ctx.fillText(text, GAME_CONFIG.width / 2, 73);
 }
 
@@ -1325,9 +1343,9 @@ function drawLevelComplete() {
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "16px system-ui, sans-serif";
   const prompt =
-    levelState.currentLevel === 1
-      ? "Press N for Level 2  |  Press R to Replay Level 1"
-      : "All Levels Cleared!  |  Press R to Replay Level 2";
+    levelState.currentLevel < 3
+      ? `Press N for Level ${levelState.currentLevel + 1}  |  Press R to Replay Level ${levelState.currentLevel}`
+      : "All 3 Levels Cleared!  |  Press R to Replay Level 3";
   ctx.fillText(prompt, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
 }
 
@@ -1411,8 +1429,8 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 1;
     } else if (e.code === "KeyR" && (gameState.gameOver || levelState.levelComplete)) {
       loadLevel(levelState.currentLevel);
-    } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel === 1) {
-      loadLevel(2);
+    } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel < 3) {
+      loadLevel(levelState.currentLevel + 1);
     } else if (e.code === "KeyM") {
       audioSystem.muted = !audioSystem.muted;
       if (audioSystem.masterGain) {
@@ -1468,6 +1486,7 @@ function setupInput() {
 
 function loadLevel(levelNum) {
   levelState.currentLevel = levelNum;
+  levelState.stage = 1;
   levelState.levelComplete = false;
   gameState.gameOver = false;
   gameState.running = true;
@@ -1488,7 +1507,7 @@ function loadLevel(levelNum) {
     sentries[0].hearingRadius = 175;
     sentries[1].speed = 85;
     sentries[1].hearingRadius = 165;
-  } else {
+  } else if (levelNum === 2) {
     theodoliteSystem.tolerance = 0.025;
     theodoliteSystem.nodes[0].angle = 0.35;
     theodoliteSystem.nodes[0].targetAngle = -0.18;
@@ -1500,6 +1519,30 @@ function loadLevel(levelNum) {
     sentries[0].hearingRadius = 205;
     sentries[1].speed = 110;
     sentries[1].hearingRadius = 195;
+  } else {
+    theodoliteSystem.tolerance = 0.02;
+    theodoliteSystem.nodes[0].angle = 0.45;
+    theodoliteSystem.nodes[0].targetAngle = -0.28;
+    theodoliteSystem.nodes[1].angle = Math.PI - 0.45;
+    theodoliteSystem.nodes[1].targetAngle = Math.PI + 0.28;
+    dampeners[0].speed = 2.8;
+    dampeners[1].speed = 3.3;
+    sentries[0].patrolPoints = [
+      { x: 540, y: 520 },
+      { x: 740, y: 520 },
+      { x: 760, y: 630 },
+      { x: 520, y: 630 },
+    ];
+    sentries[0].speed = 125;
+    sentries[0].hearingRadius = 220;
+    sentries[1].patrolPoints = [
+      { x: 495, y: 455 },
+      { x: 785, y: 455 },
+      { x: 740, y: 500 },
+      { x: 540, y: 500 },
+    ];
+    sentries[1].speed = 130;
+    sentries[1].hearingRadius = 215;
   }
 
   sentries[0].x = 640;
