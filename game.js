@@ -74,6 +74,10 @@ const theodoliteSystem = {
       y: 420,
       angle: -0.25,
       targetAngle: 0,
+      minAngle: -Math.PI / 2,
+      maxAngle: Math.PI / 2,
+      pitchHz: 440,
+      noteName: "A4",
       aligned: false,
     },
     {
@@ -82,6 +86,10 @@ const theodoliteSystem = {
       y: 420,
       angle: Math.PI + 0.25,
       targetAngle: Math.PI,
+      minAngle: Math.PI / 2,
+      maxAngle: (3 * Math.PI) / 2,
+      pitchHz: 440,
+      noteName: "A4",
       aligned: false,
     },
   ],
@@ -107,6 +115,23 @@ const stars = Array.from({ length: 60 }, (_, i) => ({
 let lastTime = 0;
 let animationFrameId = null;
 
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+function getNoteName(hz) {
+  const midi = Math.round(69 + 12 * Math.log2(hz / 440));
+  const note = NOTE_NAMES[((midi % 12) + 12) % 12];
+  const octave = Math.floor(midi / 12) - 1;
+  return `${note}${octave}`;
+}
+
+function clampNodeAngle(node) {
+  node.angle = Math.max(node.minAngle, Math.min(node.maxAngle, node.angle));
+  // Map angle offset from targetAngle [-pi/2, pi/2] to pitch [220 Hz, 660 Hz] (440 Hz at target)
+  const offset = node.angle - node.targetAngle;
+  node.pitchHz = Math.round(440 + (offset / (Math.PI / 2)) * 220);
+  node.noteName = getNoteName(node.pitchHz);
+}
+
 function triggerMalletSwing() {
   if (player.mallet.isSwinging || player.mallet.cooldown > 0 || player.energy < 10) {
     return;
@@ -116,10 +141,26 @@ function triggerMalletSwing() {
   player.energy = Math.max(0, player.energy - 10);
 
   const reach = 42;
+  const strikeX = player.x + Math.cos(player.mallet.aimAngle) * reach;
+  const strikeY = player.y - 18 + Math.sin(player.mallet.aimAngle) * reach;
+
   player.strikeEffect.active = true;
   player.strikeEffect.timer = 0;
-  player.strikeEffect.x = player.x + Math.cos(player.mallet.aimAngle) * reach;
-  player.strikeEffect.y = player.y - 18 + Math.sin(player.mallet.aimAngle) * reach;
+  player.strikeEffect.x = strikeX;
+  player.strikeEffect.y = strikeY;
+
+  // Mallet-based pitch & angle adjustment when striking near a theodolite node
+  theodoliteSystem.nodes.forEach((node, idx) => {
+    const dist = Math.hypot(strikeX - node.x, strikeY - (node.y - 20));
+    if (dist <= 85) {
+      theodoliteSystem.selectedIndex = idx;
+      const aimToCursor = Math.atan2(input.mouse.y - (node.y - 38), input.mouse.x - node.x);
+      let diff = normalizeAngle(aimToCursor - node.angle);
+      // Smoothly nudge toward cursor angle, clamped to valid range
+      node.angle += Math.max(-0.18, Math.min(0.18, diff * 0.35));
+      clampNodeAngle(node);
+    }
+  });
 }
 
 function updatePlayer(dt) {
@@ -208,6 +249,7 @@ function updateTheodolites(dt) {
   }
 
   for (const n of theodoliteSystem.nodes) {
+    clampNodeAngle(n);
     const diff = Math.abs(normalizeAngle(n.angle - n.targetAngle));
     n.aligned = diff <= theodoliteSystem.tolerance;
   }
@@ -441,11 +483,15 @@ function drawTheodoliteNode(node, isSelected) {
   ctx.fillStyle = aligned ? "#10b981" : "#d97706";
   ctx.fillRect(-10, -32, 20, 6);
 
-  // Node label
+  // Node label & pitch feedback
   ctx.fillStyle = isSelected ? "#38bdf8" : "#cbd5e1";
   ctx.font = "bold 11px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(`NODE ${id}`, 0, 28);
+
+  ctx.fillStyle = aligned ? "#10b981" : "#fbbf24";
+  ctx.font = "bold 11px system-ui, sans-serif";
+  ctx.fillText(`${node.pitchHz} Hz (${node.noteName})`, 0, -62);
 
   // Transit optical scope
   ctx.save();
@@ -677,7 +723,7 @@ function drawAlignmentHUD() {
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "11px system-ui, sans-serif";
-  ctx.fillText("1/2 or Tab: Select  |  Q/E: Rotate (+Shift: Fine)", panelX + 12, panelY + 72);
+  ctx.fillText("1/2/Tab: Node | Q/E/Wheel: Pitch | Mallet: Strike", panelX + 12, panelY + 72);
 }
 
 function render() {
@@ -753,6 +799,19 @@ function setupInput() {
   window.addEventListener("mouseup", () => {
     input.mouse.isDown = false;
   });
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const node = theodoliteSystem.nodes[theodoliteSystem.selectedIndex];
+      const isFine = e.shiftKey;
+      const step = isFine ? 0.015 : 0.06;
+      node.angle += Math.sign(e.deltaY) * step;
+      clampNodeAngle(node);
+    },
+    { passive: false }
+  );
 }
 
 function init() {
