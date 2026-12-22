@@ -440,9 +440,29 @@ function updatePlayer(dt) {
 
   resolveCollisions();
 
-  // Level completion: cross active laser bridge onto side platforms
+  // Level completion: cross active laser bridge onto side platforms (or dais for Level 4 Stage 3)
   if (!levelState.levelComplete && laserViaduct.bridgeActive) {
-    if (levelState.currentLevel === 3) {
+    if (levelState.currentLevel === 4) {
+      if (levelState.stage === 1 && player.x <= 360) {
+        levelState.stage = 2;
+        gameState.score += 750;
+        laserViaduct.obstacle.active = true;
+        theodoliteSystem.nodes[0].targetAngle = 0.3;
+        theodoliteSystem.nodes[1].targetAngle = Math.PI - 0.3;
+        playLaserActivateSound();
+      } else if (levelState.stage === 2 && player.x >= 920) {
+        levelState.stage = 3;
+        gameState.score += 750;
+        laserViaduct.obstacle.active = true;
+        theodoliteSystem.nodes[0].targetAngle = 0;
+        theodoliteSystem.nodes[1].targetAngle = Math.PI;
+        playLaserActivateSound();
+      } else if (levelState.stage === 3 && Math.hypot(player.x - 640, player.y - 415) <= 45) {
+        levelState.levelComplete = true;
+        gameState.score += 2500;
+        playLaserActivateSound();
+      }
+    } else if (levelState.currentLevel === 3) {
       if (levelState.stage === 1 && player.x <= 360) {
         levelState.stage = 2;
         gameState.score += 500;
@@ -1319,9 +1339,15 @@ function drawLevelInstructions() {
       ? "LEVEL 1: 1) Strike crystal to clear  |  2) Align Node A & B (1/2/Tab, Q/E/Wheel, or Mallet)  |  3) Cross the laser bridge"
       : levelState.currentLevel === 2
         ? "LEVEL 2 (HARD): Tight ±1.4° pitch alignment  |  Time swings around dampeners & sentries  |  Clear crystal & cross bridge"
-        : levelState.stage === 1
-          ? "LEVEL 3 (STAGE 1/2): Align ±1.1° & clear crystal  |  Cross to LEFT Marimba platform to unlock Stage 2"
-          : "LEVEL 3 (STAGE 2/2): Crystal respawned & targets shifted!  |  Re-align, clear crystal & cross to RIGHT platform";
+        : levelState.currentLevel === 3
+          ? levelState.stage === 1
+            ? "LEVEL 3 (STAGE 1/2): Align ±1.1° & clear crystal  |  Cross to LEFT Marimba platform to unlock Stage 2"
+            : "LEVEL 3 (STAGE 2/2): Crystal respawned & targets shifted!  |  Re-align, clear crystal & cross to RIGHT platform"
+          : levelState.stage === 1
+            ? "LEVEL 4 FINALE (STAGE 1/3): Align ±0.9° & clear crystal  |  Cross to LEFT platform"
+            : levelState.stage === 2
+              ? "LEVEL 4 FINALE (STAGE 2/3): Re-align & clear crystal  |  Cross to RIGHT platform"
+              : "LEVEL 4 FINALE (STAGE 3/3): Final horizontal lock (0° / 180°)  |  Return to CENTRAL DAIS to win!";
   ctx.fillText(text, GAME_CONFIG.width / 2, 73);
 }
 
@@ -1331,21 +1357,37 @@ function drawLevelComplete() {
   ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
   ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#10b981";
-  ctx.font = "bold 44px system-ui, sans-serif";
-  ctx.fillText(`LEVEL ${levelState.currentLevel} COMPLETE!`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
+  // Dramatic victory animation for Level 4
+  if (levelState.currentLevel === 4) {
+    const t = performance.now() * 0.002;
+    for (let i = 0; i < 4; i++) {
+      const r = ((t * 140 + i * 90) % 360) + 20;
+      const alpha = Math.max(0, 1 - r / 380);
+      ctx.strokeStyle = i % 2 === 0 ? `rgba(56, 189, 248, ${alpha.toFixed(2)})` : `rgba(251, 191, 36, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(GAME_CONFIG.width / 2, GAME_CONFIG.height / 2, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
 
-  ctx.fillStyle = "#fbbf24";
+  ctx.textAlign = "center";
+  ctx.fillStyle = levelState.currentLevel === 4 ? "#fbbf24" : "#10b981";
+  ctx.font = "bold 44px system-ui, sans-serif";
+  const title =
+    levelState.currentLevel === 4 ? "GRAND FINALE VICTORY!" : `LEVEL ${levelState.currentLevel} COMPLETE!`;
+  ctx.fillText(title, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
+
+  ctx.fillStyle = "#38bdf8";
   ctx.font = "bold 20px system-ui, sans-serif";
   ctx.fillText(`Laser Viaduct Stabilized  |  Score: ${gameState.score}`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 12);
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = "16px system-ui, sans-serif";
   const prompt =
-    levelState.currentLevel < 3
+    levelState.currentLevel < 4
       ? `Press N for Level ${levelState.currentLevel + 1}  |  Press R to Replay Level ${levelState.currentLevel}`
-      : "All 3 Levels Cleared!  |  Press R to Replay Level 3";
+      : "Amphitheater Mastered!  |  Press R to Replay Level 4";
   ctx.fillText(prompt, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
 }
 
@@ -1429,7 +1471,7 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 1;
     } else if (e.code === "KeyR" && (gameState.gameOver || levelState.levelComplete)) {
       loadLevel(levelState.currentLevel);
-    } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel < 3) {
+    } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel < 4) {
       loadLevel(levelState.currentLevel + 1);
     } else if (e.code === "KeyM") {
       audioSystem.muted = !audioSystem.muted;
@@ -1519,7 +1561,7 @@ function loadLevel(levelNum) {
     sentries[0].hearingRadius = 205;
     sentries[1].speed = 110;
     sentries[1].hearingRadius = 195;
-  } else {
+  } else if (levelNum === 3) {
     theodoliteSystem.tolerance = 0.02;
     theodoliteSystem.nodes[0].angle = 0.45;
     theodoliteSystem.nodes[0].targetAngle = -0.28;
@@ -1543,6 +1585,30 @@ function loadLevel(levelNum) {
     ];
     sentries[1].speed = 130;
     sentries[1].hearingRadius = 215;
+  } else {
+    theodoliteSystem.tolerance = 0.016;
+    theodoliteSystem.nodes[0].angle = 0.55;
+    theodoliteSystem.nodes[0].targetAngle = -0.32;
+    theodoliteSystem.nodes[1].angle = Math.PI - 0.55;
+    theodoliteSystem.nodes[1].targetAngle = Math.PI + 0.32;
+    dampeners[0].speed = 3.4;
+    dampeners[1].speed = 4.0;
+    sentries[0].patrolPoints = [
+      { x: 530, y: 510 },
+      { x: 750, y: 510 },
+      { x: 770, y: 640 },
+      { x: 510, y: 640 },
+    ];
+    sentries[0].speed = 140;
+    sentries[0].hearingRadius = 235;
+    sentries[1].patrolPoints = [
+      { x: 490, y: 450 },
+      { x: 790, y: 450 },
+      { x: 745, y: 505 },
+      { x: 535, y: 505 },
+    ];
+    sentries[1].speed = 145;
+    sentries[1].hearingRadius = 230;
   }
 
   sentries[0].x = 640;
