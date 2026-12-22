@@ -63,6 +63,30 @@ const player = {
   },
 };
 
+const theodoliteSystem = {
+  selectedIndex: 0,
+  tolerance: 0.04,
+  isConnected: false,
+  nodes: [
+    {
+      id: "A",
+      x: 525,
+      y: 420,
+      angle: -0.25,
+      targetAngle: 0,
+      aligned: false,
+    },
+    {
+      id: "B",
+      x: 755,
+      y: 420,
+      angle: Math.PI + 0.25,
+      targetAngle: Math.PI,
+      aligned: false,
+    },
+  ],
+};
+
 const ambientParticles = Array.from({ length: 45 }, (_, i) => ({
   x: (i * 97) % GAME_CONFIG.width,
   y: (i * 53) % GAME_CONFIG.height,
@@ -164,6 +188,33 @@ function updatePlayer(dt) {
   player.energy = Math.min(player.maxEnergy, player.energy + 18 * dt);
 }
 
+function normalizeAngle(angle) {
+  let a = angle % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function updateTheodolites(dt) {
+  const node = theodoliteSystem.nodes[theodoliteSystem.selectedIndex];
+  const isFine = input.keys["ShiftLeft"] || input.keys["ShiftRight"];
+  const rotateSpeed = isFine ? 0.15 : 0.9;
+
+  if (input.keys["KeyQ"]) {
+    node.angle -= rotateSpeed * dt;
+  }
+  if (input.keys["KeyE"]) {
+    node.angle += rotateSpeed * dt;
+  }
+
+  for (const n of theodoliteSystem.nodes) {
+    const diff = Math.abs(normalizeAngle(n.angle - n.targetAngle));
+    n.aligned = diff <= theodoliteSystem.tolerance;
+  }
+
+  theodoliteSystem.isConnected = theodoliteSystem.nodes.every((n) => n.aligned);
+}
+
 function update(dt) {
   if (!gameState.running || gameState.paused) {
     return;
@@ -175,6 +226,7 @@ function update(dt) {
   }
 
   updatePlayer(dt);
+  updateTheodolites(dt);
 
   for (const p of ambientParticles) {
     p.y -= p.speedY * dt;
@@ -359,9 +411,19 @@ function drawMarimba(x, y, flip = false) {
   ctx.restore();
 }
 
-function drawTheodolite(x, y, aimAngle) {
+function drawTheodoliteNode(node, isSelected) {
+  const { x, y, angle, aligned, id } = node;
   ctx.save();
   ctx.translate(x, y);
+
+  // Selection ring on ground
+  if (isSelected) {
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 24, 9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Tripod legs
   ctx.strokeStyle = "#94a3b8";
@@ -376,29 +438,66 @@ function drawTheodolite(x, y, aimAngle) {
   ctx.stroke();
 
   // Brass base & degree ring
-  ctx.fillStyle = "#d97706";
+  ctx.fillStyle = aligned ? "#10b981" : "#d97706";
   ctx.fillRect(-10, -32, 20, 6);
 
-  // Optical scope
+  // Node label
+  ctx.fillStyle = isSelected ? "#38bdf8" : "#cbd5e1";
+  ctx.font = "bold 11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`NODE ${id}`, 0, 28);
+
+  // Transit optical scope
   ctx.save();
   ctx.translate(0, -38);
-  ctx.rotate(aimAngle);
+  ctx.rotate(angle);
   ctx.fillStyle = "#f59e0b";
   ctx.fillRect(-14, -5, 28, 10);
-  ctx.fillStyle = "#38bdf8";
+  ctx.fillStyle = aligned ? "#10b981" : "#38bdf8";
   ctx.fillRect(12, -4, 4, 8);
 
-  // Subtle aiming sightline
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+  // Visual sightline & sight marker reticle
+  ctx.strokeStyle = aligned ? "rgba(16, 185, 129, 0.55)" : "rgba(56, 189, 248, 0.35)";
   ctx.lineWidth = 1.5;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
   ctx.moveTo(16, 0);
-  ctx.lineTo(180, 0);
+  ctx.lineTo(200, 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Sight marker reticle at end of sightline
+  ctx.strokeStyle = aligned ? "#10b981" : "#fbbf24";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(200, 0, 6, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
   ctx.restore();
+}
+
+function drawTheodoliteSystem() {
+  const [nodeA, nodeB] = theodoliteSystem.nodes;
+
+  // Draw harmonic connection beam when both nodes are aligned
+  if (theodoliteSystem.isConnected) {
+    const pulse = 0.6 + 0.4 * Math.sin(gameState.elapsedTime * 6);
+    ctx.save();
+    ctx.strokeStyle = `rgba(16, 185, 129, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = "#10b981";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(nodeA.x, nodeA.y - 38);
+    ctx.lineTo(nodeB.x, nodeB.y - 38);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  theodoliteSystem.nodes.forEach((node, idx) => {
+    drawTheodoliteNode(node, idx === theodoliteSystem.selectedIndex);
+  });
 }
 
 function drawParticles() {
@@ -542,6 +641,45 @@ function drawPlayerStatus() {
   ctx.fillText("WASD/Arrows: Move  |  Mouse/Space: Mallet", panelX + 12, panelY + 62);
 }
 
+function drawAlignmentHUD() {
+  const panelW = 310;
+  const panelH = 88;
+  const panelX = GAME_CONFIG.width - panelW - 20;
+  const panelY = GAME_CONFIG.height - panelH - 20;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 8);
+  ctx.fill();
+  ctx.strokeStyle = theodoliteSystem.isConnected
+    ? "rgba(16, 185, 129, 0.65)"
+    : "rgba(245, 158, 11, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textAlign = "left";
+  ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.fillStyle = theodoliteSystem.isConnected ? "#10b981" : "#fbbf24";
+  const linkText = theodoliteSystem.isConnected ? "LINK: LOCKED" : "LINK: UNALIGNED";
+  ctx.fillText(`Theodolite System  |  ${linkText}`, panelX + 12, panelY + 22);
+
+  ctx.font = "12px system-ui, sans-serif";
+  theodoliteSystem.nodes.forEach((n, idx) => {
+    const deg = Math.round((normalizeAngle(n.angle) * 180) / Math.PI);
+    const marker = idx === theodoliteSystem.selectedIndex ? "▸" : " ";
+    ctx.fillStyle = n.aligned ? "#10b981" : "#e2e8f0";
+    ctx.fillText(
+      `${marker} Node ${n.id}: ${deg}°  [${n.aligned ? "ALIGNED" : "OFFSET"}]`,
+      panelX + 12 + idx * 148,
+      panelY + 46
+    );
+  });
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("1/2 or Tab: Select  |  Q/E: Rotate (+Shift: Fine)", panelX + 12, panelY + 72);
+}
+
 function render() {
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
@@ -550,14 +688,13 @@ function render() {
   drawMarimba(225, 400, false);
   drawMarimba(1055, 400, true);
 
-  // Theodolite Surroundings near central dais
-  const sway = Math.sin(gameState.elapsedTime * 0.8) * 0.08;
-  drawTheodolite(525, 420, -0.25 + sway);
-  drawTheodolite(755, 420, Math.PI + 0.25 - sway);
+  // Two-Node Theodolite System
+  drawTheodoliteSystem();
 
   drawPlayer();
   drawParticles();
   drawPlayerStatus();
+  drawAlignmentHUD();
 
   // Header overlay
   ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
@@ -586,6 +723,15 @@ function gameLoop(timestamp) {
 function setupInput() {
   window.addEventListener("keydown", (e) => {
     input.keys[e.code] = true;
+
+    if (e.code === "Tab") {
+      e.preventDefault();
+      theodoliteSystem.selectedIndex = (theodoliteSystem.selectedIndex + 1) % 2;
+    } else if (e.code === "Digit1") {
+      theodoliteSystem.selectedIndex = 0;
+    } else if (e.code === "Digit2") {
+      theodoliteSystem.selectedIndex = 1;
+    }
   });
 
   window.addEventListener("keyup", (e) => {
