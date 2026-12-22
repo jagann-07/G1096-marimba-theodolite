@@ -28,6 +28,11 @@ const gameState = {
   fps: 0,
 };
 
+const levelState = {
+  currentLevel: 1,
+  levelComplete: false,
+};
+
 const input = {
   keys: Object.create(null),
   mouse: {
@@ -434,6 +439,15 @@ function updatePlayer(dt) {
 
   resolveCollisions();
 
+  // Level 1 completion: cross active laser bridge onto either side platform
+  if (!levelState.levelComplete && laserViaduct.bridgeActive) {
+    if (player.x <= 360 || player.x >= 920) {
+      levelState.levelComplete = true;
+      gameState.score += 500;
+      playLaserActivateSound();
+    }
+  }
+
   player.isMoving = moveX !== 0 || moveY !== 0;
   if (player.isMoving) {
     player.walkCycle += dt * 12;
@@ -607,7 +621,7 @@ function updateTheodolites(dt) {
 }
 
 function update(dt) {
-  if (!gameState.running || gameState.paused) {
+  if (!gameState.running || gameState.paused || levelState.levelComplete) {
     return;
   }
 
@@ -1280,6 +1294,39 @@ function drawSentries() {
   }
 }
 
+function drawLevelInstructions() {
+  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.fillRect(0, 54, GAME_CONFIG.width, 30);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    "LEVEL 1: 1) Strike crystal to clear  |  2) Align Node A & B (1/2/Tab, Q/E/Wheel, or Mallet)  |  3) Cross the laser bridge",
+    GAME_CONFIG.width / 2,
+    73
+  );
+}
+
+function drawLevelComplete() {
+  if (!levelState.levelComplete) return;
+
+  ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#10b981";
+  ctx.font = "bold 44px system-ui, sans-serif";
+  ctx.fillText("LEVEL 1 COMPLETE!", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 28);
+
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText(`Laser Viaduct Stabilized  |  Score: ${gameState.score}`, GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 12);
+
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "16px system-ui, sans-serif";
+  ctx.fillText("Press R to Replay Level 1", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 + 48);
+}
+
 function drawGameOver() {
   if (!gameState.gameOver) return;
 
@@ -1313,6 +1360,8 @@ function render() {
   drawParticles();
   drawPlayerStatus();
   drawAlignmentHUD();
+  drawLevelInstructions();
+  drawLevelComplete();
   drawGameOver();
 
   // Header overlay
@@ -1356,7 +1405,7 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 0;
     } else if (e.code === "Digit2") {
       theodoliteSystem.selectedIndex = 1;
-    } else if (e.code === "KeyR" && gameState.gameOver) {
+    } else if (e.code === "KeyR" && (gameState.gameOver || levelState.levelComplete)) {
       resetGame();
     } else if (e.code === "KeyM") {
       audioSystem.muted = !audioSystem.muted;
@@ -1414,9 +1463,13 @@ function setupInput() {
 function resetGame() {
   gameState.gameOver = false;
   gameState.running = true;
+  levelState.levelComplete = false;
   player.x = 640;
   player.y = 415;
   player.energy = player.maxEnergy;
+  laserViaduct.obstacle.active = true;
+  theodoliteSystem.nodes[0].angle = -0.25;
+  theodoliteSystem.nodes[1].angle = Math.PI + 0.25;
   sentries[0].x = 640;
   sentries[0].y = 560;
   sentries[0].alertLevel = 0;
