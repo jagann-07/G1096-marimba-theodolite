@@ -20,6 +20,7 @@ const GAME_CONFIG = {
 };
 
 const gameState = {
+  screen: "MENU", // "MENU" | "LEVEL_SELECT" | "PLAYING"
   running: false,
   paused: false,
   gameOver: false,
@@ -27,6 +28,8 @@ const gameState = {
   elapsedTime: 0,
   fps: 0,
 };
+
+const uiButtons = [];
 
 const levelState = {
   currentLevel: 1,
@@ -698,7 +701,8 @@ function updateTheodolites(dt) {
 }
 
 function update(dt) {
-  if (!gameState.running || gameState.paused || levelState.levelComplete) {
+  if (gameState.screen !== "PLAYING" || !gameState.running || gameState.paused || levelState.levelComplete) {
+    gameState.elapsedTime += dt;
     return;
   }
 
@@ -1490,7 +1494,98 @@ function drawLevelProgressionBar() {
   }
 }
 
+function drawButton(id, x, y, w, h, label, accent = "#38bdf8", disabled = false) {
+  uiButtons.push({ id, x, y, w, h, disabled });
+  const hovered =
+    !disabled &&
+    input.mouse.x >= x &&
+    input.mouse.x <= x + w &&
+    input.mouse.y >= y &&
+    input.mouse.y <= y + h;
+
+  ctx.fillStyle = disabled
+    ? "rgba(15, 23, 42, 0.6)"
+    : hovered
+      ? "rgba(56, 189, 248, 0.25)"
+      : "rgba(30, 41, 59, 0.88)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.fill();
+
+  ctx.strokeStyle = disabled ? "#334155" : hovered ? "#fbbf24" : accent;
+  ctx.lineWidth = hovered ? 2 : 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = disabled ? "#64748b" : "#f8fafc";
+  ctx.font = "bold 15px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(label, x + w / 2, y + h / 2 + 5);
+}
+
+function drawMainMenu() {
+  ctx.fillStyle = "rgba(7, 11, 20, 0.72)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 52px system-ui, sans-serif";
+  ctx.fillText("G1096: MARIMBA THEODOLITE", GAME_CONFIG.width / 2, 230);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "20px system-ui, sans-serif";
+  ctx.fillText("Acoustic Laser Viaduct Puzzle", GAME_CONFIG.width / 2, 272);
+
+  drawButton("MENU_PLAY", GAME_CONFIG.width / 2 - 120, 340, 240, 50, `PLAY (LEVEL ${progressSystem.unlockedLevel})`, "#10b981");
+  drawButton("MENU_LEVELS", GAME_CONFIG.width / 2 - 120, 410, 240, 50, "LEVEL SELECT", "#38bdf8");
+}
+
+function drawLevelSelect() {
+  ctx.fillStyle = "rgba(7, 11, 20, 0.82)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 36px system-ui, sans-serif";
+  ctx.fillText("SELECT LEVEL", GAME_CONFIG.width / 2, 150);
+
+  const titles = ["The Chasm Viaduct", "Precision & Sentries", "Multi-Stage Shift", "Grand Finale"];
+  const cardW = 230;
+  const cardH = 140;
+  const gap = 24;
+  const startX = (GAME_CONFIG.width - (cardW * 4 + gap * 3)) / 2;
+
+  for (let lvl = 1; lvl <= 4; lvl++) {
+    const x = startX + (lvl - 1) * (cardW + gap);
+    const y = 230;
+    const isUnlocked = lvl <= progressSystem.unlockedLevel;
+    const isCompleted = progressSystem.completedLevels.includes(lvl);
+    const status = isCompleted ? "COMPLETED ✓" : isUnlocked ? "UNLOCKED ●" : "LOCKED 🔒";
+    drawButton(`SELECT_L${lvl}`, x, y, cardW, cardH, `LEVEL ${lvl}: ${titles[lvl - 1]}`, isCompleted ? "#10b981" : "#38bdf8", !isUnlocked);
+
+    ctx.fillStyle = isCompleted ? "#10b981" : isUnlocked ? "#fbbf24" : "#64748b";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(status, x + cardW / 2, y + cardH - 18);
+  }
+
+  drawButton("LEVELS_BACK", GAME_CONFIG.width / 2 - 90, 440, 180, 44, "BACK TO MENU", "#94a3b8");
+}
+
+function drawPauseOverlay() {
+  if (!gameState.paused) return;
+  ctx.fillStyle = "rgba(7, 11, 20, 0.75)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 42px system-ui, sans-serif";
+  ctx.fillText("PAUSED", GAME_CONFIG.width / 2, GAME_CONFIG.height / 2 - 40);
+  drawButton("BTN_RESUME", GAME_CONFIG.width / 2 - 100, GAME_CONFIG.height / 2, 200, 44, "RESUME (P)", "#10b981");
+  drawButton("BTN_MENU", GAME_CONFIG.width / 2 - 100, GAME_CONFIG.height / 2 + 58, 200, 44, "MAIN MENU", "#94a3b8");
+}
+
 function render() {
+  uiButtons.length = 0;
+
   drawSkyAndLighting();
   drawChasmsAndPlatforms();
 
@@ -1505,30 +1600,45 @@ function render() {
   drawSentries();
   drawPlayer();
   drawParticles();
+
+  if (gameState.screen === "MENU") {
+    drawMainMenu();
+    return;
+  }
+  if (gameState.screen === "LEVEL_SELECT") {
+    drawLevelSelect();
+    return;
+  }
+
+  // Header overlay
+  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.fillRect(0, 0, GAME_CONFIG.width, 54);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("G1096: Marimba Theodolite", 20, 34);
+
+  // Interactive HUD buttons (Pause, Restart, Mute)
+  drawButton("BTN_PAUSE", 820, 12, 82, 28, gameState.paused ? "RESUME" : "PAUSE", "#fbbf24");
+  drawButton("BTN_RESTART", 910, 12, 88, 28, "RESTART", "#38bdf8");
+  drawButton("BTN_MUTE", 1006, 12, 82, 28, audioSystem.muted ? "UNMUTE" : "MUTE", audioSystem.muted ? "#f43f5e" : "#10b981");
+
+  // Dampener status indicator in header
+  const anyWarning = dampeners.some((d) => d.isWarning);
+  const anyActive = dampeners.some((d) => d.isActive);
+  ctx.fillStyle = anyActive ? "#f43f5e" : anyWarning ? "#fbbf24" : "#10b981";
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  const dampText = anyActive ? "DAMPENERS: ACTIVE" : anyWarning ? "DAMPENERS: WARNING" : "DAMPENERS: CLEAR";
+  ctx.fillText(`${dampText}  |  ${gameState.fps} FPS`, GAME_CONFIG.width - 20, 31);
+
   drawPlayerStatus();
   drawAlignmentHUD();
   drawLevelInstructions();
   drawLevelProgressionBar();
   drawLevelComplete();
   drawGameOver();
-
-  // Header overlay
-  ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
-  ctx.fillRect(0, 0, GAME_CONFIG.width, 54);
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "bold 22px system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("G1096: Marimba Theodolite", 24, 34);
-
-  ctx.fillStyle = "#38bdf8";
-  ctx.font = "14px system-ui, sans-serif";
-  ctx.textAlign = "right";
-  const audioLabel = audioSystem.muted ? "MUTED" : `${Math.round(audioSystem.volume * 100)}%`;
-  ctx.fillText(
-    `Audio: ${audioLabel} [M/-/+]  |  ${gameState.fps} FPS`,
-    GAME_CONFIG.width - 24,
-    33
-  );
+  drawPauseOverlay();
 }
 
 function gameLoop(timestamp) {
@@ -1553,6 +1663,8 @@ function setupInput() {
       theodoliteSystem.selectedIndex = 0;
     } else if (e.code === "Digit2") {
       theodoliteSystem.selectedIndex = 1;
+    } else if (e.code === "KeyP" && gameState.screen === "PLAYING") {
+      gameState.paused = !gameState.paused;
     } else if (e.code === "KeyR" && (gameState.gameOver || levelState.levelComplete)) {
       loadLevel(levelState.currentLevel);
     } else if (e.code === "KeyN" && levelState.levelComplete && levelState.currentLevel < 4) {
@@ -1595,7 +1707,43 @@ function setupInput() {
 
   canvas.addEventListener("mousedown", () => {
     ensureAudioContext();
-    input.mouse.isDown = true;
+    for (const btn of uiButtons) {
+      if (
+        !btn.disabled &&
+        input.mouse.x >= btn.x &&
+        input.mouse.x <= btn.x + btn.w &&
+        input.mouse.y >= btn.y &&
+        input.mouse.y <= btn.y + btn.h
+      ) {
+        if (btn.id === "MENU_PLAY") {
+          gameState.screen = "PLAYING";
+          loadLevel(progressSystem.unlockedLevel);
+        } else if (btn.id === "MENU_LEVELS") {
+          gameState.screen = "LEVEL_SELECT";
+        } else if (btn.id === "LEVELS_BACK" || btn.id === "BTN_MENU") {
+          gameState.paused = false;
+          gameState.screen = "MENU";
+        } else if (btn.id.startsWith("SELECT_L")) {
+          const lvl = Number(btn.id.replace("SELECT_L", ""));
+          gameState.screen = "PLAYING";
+          loadLevel(lvl);
+        } else if (btn.id === "BTN_PAUSE" || btn.id === "BTN_RESUME") {
+          gameState.paused = !gameState.paused;
+        } else if (btn.id === "BTN_RESTART") {
+          gameState.paused = false;
+          loadLevel(levelState.currentLevel);
+        } else if (btn.id === "BTN_MUTE") {
+          audioSystem.muted = !audioSystem.muted;
+          if (audioSystem.masterGain) {
+            audioSystem.masterGain.gain.value = audioSystem.muted ? 0 : audioSystem.volume;
+          }
+        }
+        return;
+      }
+    }
+    if (gameState.screen === "PLAYING" && !gameState.paused) {
+      input.mouse.isDown = true;
+    }
   });
 
   window.addEventListener("mouseup", () => {
